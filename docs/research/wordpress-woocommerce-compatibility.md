@@ -163,10 +163,17 @@ Same staging site (WordPress 7.2 / Apache 2.4.72 / PHP 8.3.36, NaaB Gate core ac
   (200 after activation; earlier 404s used wrong slugs and matched no rule). Settings-save
   transaction not driven.
 - **UpdraftPlus backup** — correct AJAX contract identified from plugin source
-  (`action=updraft_ajax&subaction=backupnow&nonce=<credentialtest nonce>`); the call
-  returned 200 “Start backup: OK” with a job nonce, but no backup files appeared after
-  repeated cron triggers within the staging window. Backup *creation completion* is
-  therefore not claimed; the request path itself was not blocked (no rule match).
+  (`action=updraft_ajax&subaction=backupnow&nonce=<updraft_credentialtest_nonce>`).
+  The call returned 200 “Start backup: OK” with a job nonce; subsequent
+  `activejobs_list` polls (the plugin's own progress mechanism) advanced the job
+  through its entities (plugins dump batching thousands of files), after which it
+  repeatedly reported “backup has not finished; a resumption is scheduled”, with
+  each cron cycle advancing one stage. No backup files appeared within the staging
+  window, so backup *completion* is not claimed; no request was blocked (no rule match).
+- **ZIP update transactions (completed):** re-uploading Contact Form 7 and
+  GeneratePress reached WordPress's overwrite-confirmation screens and the
+  confirmation links completed both updates successfully (200s, no rule matches),
+  after which the plugins page and frontend remained healthy.
 - **Browser-driven editor load (Edge/Chromium via CDP):** `post-new.php` loaded in a real
   browser engine, editor JS executed (block-editor landmarks + “Save draft” present,
   screenshot captured in staging), with **zero** blocked requests / rule hits in the

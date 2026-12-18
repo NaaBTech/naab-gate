@@ -36,8 +36,11 @@ tautology) were blocked with the expected rule IDs (NG-007/003/018/022/006).
   but in-editor typing/saving was not reliably driven. REST create/publish were tested.
 - Plugin/theme ZIP installation was tested via the real WP upload UI (Wordfence,
   GeneratePress theme, plus CF7/Yoast/WP Super Cache/UpdraftPlus in the research
-  addendum); ZIP **update** transactions and settings-save transactions were not driven
-  to completion (CF7 re-upload reached the update-confirmation screen).
+  addenda), and CF7 + GeneratePress **update** transactions were completed via
+  WordPress's overwrite-confirmation links. Settings-save transactions (e.g. WP Super
+  Cache) and UpdraftPlus backup *completion* were not driven to completion in staging
+  (backup job starts and progresses via its own AJAX polling/resumption; no files
+  appeared within the staging window).
 - Representative plugin categories were smoke-tested via real ZIP uploads through the
   WP admin UI (Contact Form 7 6.2.6, Yoast SEO 29.1, WP Super Cache 3.1.7, UpdraftPlus
   1.26.17, Wordfence Security 9.2.1: install + activation + admin/frontend checks, zero
