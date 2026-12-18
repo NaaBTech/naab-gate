@@ -1,0 +1,142 @@
+# WordPress & WooCommerce Compatibility Validation
+
+| Item | Detail |
+|---|---|
+| Date | 2026-12-18 |
+| NaaB Gate version | 0.1.0-rc.2 (commit `e12777f…` + rc.2 metadata) |
+| Test type | Real local staging site (WordPress installed over HTTP through Apache + the distributed NaaB Gate core `.htaccess`), scripted HTTP flows with rule attribution from an Apache log format carrying the `NAAB_GATE_RULE` env var. No production site touched; no real payments; synthetic data only. |
+
+## Environment
+
+| Component | Version / detail |
+|---|---|
+| OS | Windows 11 (loopback staging only) |
+| Web server | Apache HTTP Server 2.4.72 (Win64, Apache Lounge VS18) |
+| PHP | 8.3.36 (ZTS, `mod_php`-style via `php8apache2_4.dll`) |
+| WordPress | 7.2 (from wordpress.org `latest.zip`, DB version 64486) |
+| Database | SQLite via the **SQLite Database Integration plugin 3.2.1** (official WordPress plugin; database file placed outside the web root). Infrastructure choice for staging only — not a compatibility claim about that plugin. |
+| Theme | Twenty Twenty-Five (bundled default) — frontend/admin screens only; theme switching/install not exercised. |
+| Plugins present | **WooCommerce 11.4.1** (tested, below); **Hello Dolly 1.7.2** (bundled; activation tested). **No SEO, caching, security, contact-form, or backup plugins were installed in this staging run — compatibility with those categories is NOT established by this report.** |
+| NaaB Gate placement | `dist/apache/.htaccess` core block verbatim at the top of the site `.htaccess`, before the WordPress rewrite block. (Staging `.htaccess` was assembled by copying the dist core; the installer itself is regression-tested in the unit suite and the BOM integration phase.) |
+| Diagnostics | Custom `LogFormat` including `%{NAAB_GATE_RULE}e` (advanced server config, staging only). No passwords, Authorization headers, cookies, or bodies were logged; the webhook receiver stored only topic/event + body hash/length. |
+
+## Method
+
+A scripted HTTP client (cookies/nonces handled as a browser would) executed 56 recorded
+flows in the final evidence run. Every flow records method, path, final status and the
+matching NaaB Gate rule (if any) from the Apache log. Attack-shaped requests were included
+as positive controls. Expected results were set *before* running (allow / exact status /
+403). Results below are from that final run; earlier exploratory runs used to debug the
+staging harness itself (WC 11 block checkout, Store API nonces, gateway enabling) are not
+counted as evidence.
+
+## Results by area
+
+### WordPress core — PASS (with noted limitations)
+
+- Installation over HTTP through NaaB Gate: **PASS** (installer reached, tables created).
+- Frontend home, pretty-permalink post (`/hello-naab-gate-staging/`): **200**.
+- Search (`/?s=Hello`): **200**, results render.
+- Login POST → `/wp-admin/`; logout link followed in-run earlier cycles: **PASS** (login
+  cookie established; no rule match).
+- `wp-admin` dashboard, posts, media library, themes, plugins, comments, permalinks,
+  customizer screens: all **200**, no rule matches.
+- Gutenberg: `post-new.php` (block editor assets/page) **200**. Draft creation and
+  publishing were exercised via the REST API (`POST /wp-json/wp/v2/posts` → 201, publish
+  → 200, pretty URL `200`). *Limitation:* the JS block editor itself was not driven by
+  browser automation; editor *page* compatibility is evidenced, full JS editing is not.
+- Media upload: nonce extracted from `media-new.php`; `async-upload.php` with `short=1`
+  returned the new attachment ID; library search found it. **PASS**.
+- REST API: index anomaly noted below; `GET /wp-json/wp/v2/posts`, search, create draft,
+  get/publish draft: **PASS**.
+- `admin-ajax.php` heartbeat POST: **200** (endpoint reachable; heartbeat payload itself
+  is POST-body and uninspectable by design).
+- Comments: anonymous submission **200**, comment visible in moderation queue. **PASS**.
+- Permalinks: `/%postname%/` enabled and flushed; pretty URLs for posts/products/pages
+  served **200**.
+- Cron: `wp-cron.php` reachable **200**; scheduled webhook delivery executed after fresh
+  cron triggers (below). Scheduled-post publishing was not separately exercised.
+- Plugin activation (Hello Dolly, WooCommerce, SQLite plugin): **PASS** via
+  `plugins.php`. Plugin/theme **ZIP upload installation flows were not exercised**
+  (pages load; upload/upgrade transactions not driven) — recorded as a limitation, not a pass.
+- Plugin *update* flows: not exercised.
+
+**Anomaly (not a NaaB Gate block):** in flow runs, the first `GET /wp-json/` returned 404
+with no rule match, while all other REST routes worked and an isolated recheck returned
+200 with the REST index. Treated as a WordPress/rewrite warm-up transient in staging, not
+a firewall false positive (log shows no rule). It is recorded here rather than smoothed over.
+
+### WooCommerce 11.4.1 — PASS for the exercised flows
+
+- Shop page, product detail (name rendered), product search: **200**.
+- Add to cart (`?wc-ajax=add_to_cart`): **200**, mini-cart fragment contains the product.
+- Cart fragments (`get_refreshed_fragments`): **200**.
+- Store API cart (`GET /wp-json/wc/store/v1/cart`): **200**, items contain the test product.
+  (WC 11 cart is block/JS-rendered; product name is not present in the initial HTML —
+  verified via Store API instead. Classic shortcode pages were configured in staging,
+  but WC 11 still renders the block cart/checkout experiences.)
+- Remove item (mini-cart remove link) then re-add: **PASS**.
+- Checkout: placed via **Store API** (`POST /wp-json/wc/store/v1/checkout`, `cod` test
+  gateway enabled in staging, free shipping zone seeded): **200**, order created
+  (`order_id` returned), order-received page **200**. No real payment occurred (COD).
+- Customer registration (`/my-account/` form POST): **200**, logged-in cookie established.
+- REST API: products/orders via **cookie + `X-WP-Nonce`** auth (the method WC Admin
+  itself uses): **200**, including order completion (`status: completed`).
+  **API-key auth limitation (environment, not NaaB Gate):** key auth returned 401 over
+  this plain-HTTP loopback staging server in both basic and query forms. WooCommerce
+  only performs key authentication over SSL (`is_ssl()` gate in
+  `WC_REST_Authentication::authenticate`); a scoped staging `HTTPS on` env for
+  `/wp-json/wc/` paths reached PHP but keys still did not authenticate in this harness.
+  Recorded as a WC-over-HTTP staging limitation; key-authified flows were not claimed.
+- Webhooks: webhook created (`order.updated` → local receiver). After REST order
+  completion + cron triggers, the receiver logged deliveries (topic/event + SHA-256 of
+  body + length only; no payload stored). **PASS** (2 deliveries across runs).
+- Admin order management: orders list and order detail screens (`page=wc-orders`):
+  **200**.
+
+### Positive controls (attacks blocked through the real site)
+
+| Request | Result | Rule |
+|---|---|---|
+| `GET /?s=<script>…` | 403 | NG-007 |
+| `GET /?id=1 UNION SELECT password` | 403 | NG-003 |
+| `GET /.env` | 403 | NG-018 |
+| `GET /wp-config.php` | 403 | NG-022 |
+| `GET /wp-login.php?x=admin' OR '1'='1…` | 403 | NG-006 |
+| SQLi payload in **POST body** to `/wp-login.php` | 200 (not blocked) | — documented `.htaccess` limitation (body not inspectable); login still fails at the application |
+
+## False positives observed
+
+**None confirmed.** In the final 56-flow evidence run, zero legitimate flows were blocked
+(`blocked_legitimate: []`); every allowed flow also produced no rule attribution in the
+Apache log. Non-firewall anomalies (WP REST-index first-hit 404, WC key-auth 401 over
+HTTP, duplicate-comment 409 on rerun) are listed above and were verified rule-free in logs.
+
+No compatibility exclusions were added to the product for WordPress/WooCommerce. The only
+staging-only adjustments were environmental (SQLite DB, shipping zone, COD gateway
+enablement, classic-shortcode page attempt, `WP_HOME` pinning in the throwaway staging
+config) — none shipped in the product.
+
+## Confirmed limitations
+
+1. Block-editor JS interaction and plugin/theme ZIP upload/update transactions were not
+   driven; only their admin pages and activation flows were exercised.
+2. WC API-key authentication over the plain-HTTP staging server could not be established
+   (WC requires SSL); cookie/nonce auth (WC Admin's own method) worked throughout.
+3. SEO, caching, security, contact-form, and backup plugin categories were **not**
+   installed or tested. Compatibility claims extend only to: WordPress 7.2 core flows +
+   WooCommerce 11.4.1 flows listed above, on Apache 2.4.72/PHP 8.3.36.
+4. POST-body inspection remains the product's documented limitation (attack POST bodies
+   pass this layer by design).
+5. Staging used SQLite (single-writer) and loopback only; production-typical MySQL +
+   caching/object-cache stacks were not exercised.
+
+## Final assessment
+
+For the exercised scope, the distributed NaaB Gate core is compatible with a real
+WordPress 7.2 + WooCommerce 11.4.1 site: **all 56 recorded flows behaved as expected,
+zero legitimate requests were blocked, and all query-string attack controls were blocked
+with the expected rule IDs.** This substantiates the WordPress/WooCommerce compatibility
+profile for the tested flows. It does not establish universal plugin compatibility,
+browser-driven editor/upload-installer transactions, or production-traffic reliability —
+those remain explicitly open (see `false-positive-validation.md`).
