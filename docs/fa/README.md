@@ -7,10 +7,12 @@
 
 ## وضعیت نسخه
 
-نسخه `0.1.0-rc.1` (نامزد انتشار). هسته Apache به‌صورت واقعی با Apache 2.4.72 آزمایش شده
-است (۹۹ آزمون یکپارچه‌سازی روی سرور واقعی پاس می‌شوند). موارد باقی‌مانده برای نسخه
-۱.۰.۰ در `CHANGELOG.md` فهرست شده‌اند؛ از جمله آزمون زنده روی WordPress واقعی و بررسی
-LiteSpeed/OpenLiteSpeed.
+نسخه `0.1.0-rc.2` (نامزد انتشار؛ برچسب نخورده و منتشرنشده، در انتظار بررسی و مجوز
+مالک). هستهٔ Apache با Apache 2.4.72 و 2.4.68 (لینوکس/CI) آزمایش شده است (۲۵۸ بررسی
+یکپارچه‌سازی پاس می‌شوند؛ GitHub Actions لینوکس با موفقیت کامل شد) و روی استیجینگ واقعی
+وردپرس ۷.۲ + ووکامرس ۱۱.۴.۱ نیز راستی‌آزمایی شده است (۵۶ فلو، بدون مثبت کاذب تأییدشده).
+آزمایش طولانی‌مدت ترافیک شبه‌تولید همچنان باقی مانده است. LiteSpeed/OpenLiteSpeed
+همچنان **تأییدنشده**‌اند. موارد باقی‌مانده برای ۱.۰.۰ در `CHANGELOG.md` آمده‌اند.
 
 ## این محصول چیست؟
 
@@ -36,10 +38,17 @@ WordPress، برنامه‌های PHP و هاست اشتراکی طراحی شد
 
 - نصب: [installation.md](installation.md)
 - پیکربندی و استثناهای هر قاعده: [configuration.md](configuration.md)
+- مرجع قواعد: [rule-reference.md](rule-reference.md)
+- سخت‌گیری و هدرها: [hardening.md](hardening.md)
+- وردپرس: [wordpress.md](wordpress.md)
+- لاگ‌گیری: [logging.md](logging.md)
+- کارایی: [performance.md](performance.md)
+- سازگاری پلتفرم‌ها: [compatibility.md](compatibility.md)
 - محدودیت‌های امنیتی: [limitations.md](limitations.md)
 - عیب‌یابی: [troubleshooting.md](troubleshooting.md)
-- مستندات کامل انگلیسی: `docs/en/` (نصب، پیکربندی، مرجع قواعد، لاگ‌گیری، کارایی،
-  وردپرس، سخت‌گیری سرور و حالت پیشرفته)
+- به‌روزرسانی و حذف: [updating-and-removal.md](updating-and-removal.md)
+- جزئیات کامل انگلیسی (از جمله حالت پیشرفتهٔ سرور): `docs/en/`؛ ماتریس پوشش ترجمه‌ها:
+  `docs/research/documentation-parity.md`
 
 ## مجوز
 
