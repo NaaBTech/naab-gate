@@ -1,0 +1,62 @@
+# NaaB Gate — Project Roadmap
+
+Last updated: 2026-12-18. Canonical status snapshot lives in
+`DEVELOPMENT-STATUS.md` (same folder). Release history lives in `CHANGELOG.md`.
+
+## Released
+
+### 0.1.0-rc.2 (2026-12-18) — current candidate
+- Tag `v0.1.0-rc.2` → `836cf59` (private GitHub Pre-release with Apache archive + SHA256SUMS).
+- 29 core rules + 3 optional bot rules; Apache 2.4 `.htaccess` edition.
+- Verified: build consistency, 17/17 unit, 258/258 Apache integration (Windows + Linux CI),
+  WordPress 7.2 / WooCommerce 11.4.1 staging flows (56 recorded, zero confirmed false positives).
+
+## Next: 1.0.0 readiness (in priority order)
+
+1. **Production-like false-positive validation.** Longer staging runs with rule-attribution
+   logging (`NAAB_GATE_RULE`); synthetic-but-real WP/WC traffic at volume. No production
+   traffic/credentials without owner authorization and privacy-safe handling. Evidence
+   target: documented duration, volume, allowed/blocked counts, rule IDs, adjustments.
+2. **Browser-driven WordPress flows.** Gutenberg editing session, plugin/theme ZIP
+   installation and update transactions (screen-level automation), representative plugin
+   categories: SEO, caching, security, contact forms, backups. Record exact versions;
+   claim only what ran.
+3. **LiteSpeed/OpenLiteSpeed verification (needs environment).** Procure a disposable
+   instance, run the existing integration suite via an adapter, probe normalization
+   variables per server. Until then: unverified, Apache-only support statement stands.
+4. **Installer upgrade path.** In-place update of an installed block (inspect version,
+   validate markers, detect local edits inside the block, backup, explicit plan,
+   rollback) per AGENTS.md §8. Regression-tested before any release claim.
+5. **Performance completeness.** Repeat benchmark with hardening and bots modules
+   enabled; record Linux numbers from CI artifacts alongside the Windows snapshot.
+6. **Documentation completion.** Full-fidelity Persian translations for long-form pages
+   (advanced tier, research summaries) as polish; keep counts/versions mechanically
+   consistent (link checker + build check in CI).
+
+### 1.0.0 acceptance criteria (draft, refine before tagging)
+- All rc.2 verification still green on the exact stable commit (build, unit, integration, Linux CI).
+- Items 1–2 above evidenced in `docs/research/` with exact versions; any rule adjustments
+  regression-tested on real Apache with isolated positives + full-ruleset negatives.
+- LiteSpeed either verified by suite or explicitly excluded from support scope.
+- EN/FA user docs aligned; README/CHANGELOG/rule-reference counts correct.
+- License/NOTICE reviewed; package + checksums verified from the published asset.
+
+## Future editions (research-gated, not commitments)
+
+- **NaaB Gate Advanced** — server-config edition (SetEnvIfExpr + authz deny, detection-only
+  logging). Requires its own implementation + test suite; reference sketch in
+  `docs/en/advanced.md` is illustrative only.
+- **NaaB Gate Nginx** — independent native implementation (map-based), own normalization
+  analysis; never a mechanical Apache port.
+- **NaaB Gate WordPress** — optional PHP companion (body inspection, filters) and/or
+  learning/allowlist mode informed by Deny All's troubleshooting workflow; generic core
+  stays allowlist-free.
+- **NaaB Gate Intelligence** — curated, versioned signature updates; only with a
+  maintenance/verification process and signed/versioned distribution.
+
+## Non-goals
+
+- No POST-body/upload inspection claims from the `.htaccess` edition.
+- No ModSecurity/CRS compatibility claims without an implemented, tested engine.
+- No LiteSpeed/Nginx support claims without per-platform suites.
+- No feature-count-driven development: every rule ships with rationale + corpus evidence.

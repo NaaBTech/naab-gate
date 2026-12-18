@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Validate relative links in Markdown documentation.
+
+Walks all *.md files (excluding .git and build outputs), extracts
+[FIXME](...) links, skips external/mailto/anchor-only targets, and fails
+if any relative target does not exist on disk.
+
+Usage: python scripts/check_links.py
+"""
+import pathlib
+import re
+import sys
+import urllib.parse
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SKIP_DIRS = {".git", "dist-release", "__pycache__"}
+
+
+def main():
+    broken = []
+    checked = 0
+    for md in sorted(ROOT.rglob("*.md")):
+        if any(part in SKIP_DIRS for part in md.relative_to(ROOT).parts):
+            continue
+        text = md.read_text(encoding="utf-8", errors="replace")
+        for target in re.findall(r"\]\(([^)]+)\)", text):
+            if target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            rel = urllib.parse.unquote(target.split("#")[0])
+            if not rel:
+                continue
+            checked += 1
+            if not (md.parent / rel).exists():
+                broken.append(f"{md.relative_to(ROOT)} -> {target}")
+    print(f"checked {checked} relative links; broken: {len(broken)}")
+    for b in broken:
+        print("BROKEN:", b)
+    return 1 if broken else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

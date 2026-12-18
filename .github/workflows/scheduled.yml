@@ -1,0 +1,34 @@
+name: Scheduled validation
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  weekly:
+    name: Weekly registry, unit, link, packaging and Apache validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build check (dist must match registry)
+        run: python scripts/build.py --check
+      - name: Unit tests
+        run: python -m unittest discover -s tests/unit -v
+      - name: Documentation links
+        run: python scripts/check_links.py
+      - name: Release packaging validation
+        run: python scripts/package_release.py --verify --output-dir dist-release
+      - name: Install Apache httpd
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2
+          apache2 -v
+      - name: Integration tests against real Apache
+        run: python tests/integration/run_apache_tests.py --binary /usr/sbin/apache2

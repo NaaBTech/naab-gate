@@ -1,0 +1,133 @@
+# AGENTS.md — NaaB Gate persistent engineering instructions
+
+Read this file first in every new session, then `docs/roadmap/PROJECT-ROADMAP.md` and
+`docs/roadmap/DEVELOPMENT-STATUS.md`. Verify Git/CI state live; never rely on this file
+alone for current hashes.
+
+## 1. Project purpose and boundaries
+
+NaaB Gate (by NaaB Tech) is an independent, lightweight web request firewall for
+Apache 2.4 (`mod_rewrite` in `.htaccess` context). It blocks suspicious URL/query/header
+request shapes before PHP runs. It is **not** ModSecurity/CRS, has no POST-body/upload
+inspection, no anomaly scoring, and no rate limiting. Never claim otherwise. Security
+over feature count; a change that breaks legitimate traffic is a regression.
+
+## 2. Current architecture
+
+- Canonical rules: `rules/registry/rules.json` (32 rules: NG-001…NG-029 core, NG-101…103 optional bots).
+- `scripts/build.py` validates the registry and generates `dist/apache/` artifacts.
+  Never hand-edit generated rule blocks.
+- Artifacts: core `.htaccess`; optional bots; optional hardening; optional WordPress profile.
+- Installer: `scripts/install.py` (marker state machine, E-flag exclusions, BOM refusal,
+  byte-exact round trips). Release packaging: `scripts/package_release.py`.
+- Tests: unit (`tests/unit`), real-Apache integration (`tests/integration`, binary-managed
+  harness with local TypesConfig), fixtures (`tests/fixtures/requests.json`).
+- CI: `.github/workflows/ci.yml` (build+unit, Linux Apache integration, benchmark artifact)
+  and `scheduled.yml` (weekly).
+
+## 3. Repository structure
+
+```
+rules/registry/ rules/apache/ rules/profiles/   canonical sources
+dist/apache/                                      generated (build-checked)
+scripts/                                          build, install, package, link check
+tests/{unit,integration,fixtures,performance}     suites + corpus
+docs/{en,fa,research,architecture,roadmap}        documentation
+.github/workflows/                                CI
+```
+
+## 4. Supported environments
+
+- **Supported:** Apache HTTP Server 2.4.x, `mod_rewrite`, `.htaccess` enabled,
+  effective `FollowSymLinks` or `SymLinksIfOwnerMatch`, shared hosting/VPS.
+- **Staging-validated:** WordPress 7.2 + WooCommerce 11.4.1 on Apache 2.4.72/PHP 8.3.36
+  (see `docs/research/wordpress-woocommerce-compatibility.md`).
+- **Unverified (never claim):** LiteSpeed Enterprise, OpenLiteSpeed, Nginx, Caddy, IIS.
+
+## 5. Canonical rule-management process
+
+Registry-first: edit `rules/registry/rules.json` (metadata, rationale, positive/negative
+examples) → `python scripts/build.py` → unit tests → run Apache integration suite →
+update rule reference (`docs/en/rule-reference.md` table is generated from the registry;
+`scripts/` has no doc generator — regenerate the table when rules change).
+
+## 6. Build and test commands
+
+```bash
+python scripts/build.py --check
+python -m unittest discover -s tests/unit -v
+python tests/integration/run_apache_tests.py --binary /path/to/httpd   # real Apache required
+python scripts/check_links.py
+python scripts/package_release.py --verify
+```
+
+## 7. Security engineering requirements
+
+- Evidence-based rules: threat, rationale, Apache normalization checks (QUERY_STRING vs
+  REQUEST_URI vs THE_REQUEST), encoding behavior, FP scenarios, positive+negative examples,
+  real-Apache verification, interaction checks (isolated positives + full-ruleset negatives).
+- Avoid broad regex/ReDoS, blanket CMS exclusions, blind IP/UA blocking (never block curl
+  or search crawlers by default), unverified encoding assumptions.
+- Never log passwords, Authorization headers, full cookies, session tokens, or POST bodies.
+- Serious vuln in NaaB Gate itself: private branch, narrow fix, regression test, PR, responsible disclosure (SECURITY.md).
+
+## 8. Installer safety requirements
+
+Dry-run default; backup before modification; never replace whole `.htaccess`; exact marker
+grammar with permissive candidate detection failing closed on near-matches; no duplicate
+managed blocks of any kind; BOM refused; unrelated content preserved; byte-exact
+install/remove round trips (LF/CRLF); clear diagnostics. Upgrades must inspect installed
+version/markers, preserve unrelated rules, back up, plan explicitly, and offer rollback.
+
+## 9. Documentation standards
+
+English canonical; Persian (`docs/fa/`) kept accurate at summary fidelity for user-facing
+guides. README/CHANGELOG/rule-reference must match implementation and test counts.
+Never advertise unsupported features. Docs-only changes still need link checks.
+
+## 10. Branch and commit conventions
+
+`main` (verified integration/release only), `release/<version>`, `qa/<milestone>`,
+`feature/<desc>`, `fix/<desc>`, `security/<desc>`. Work on isolated branches; PRs into
+`main`; merge when CI passes and scope is authorized; never force-push or rewrite history;
+preserve release branches/tags.
+
+## 11. Release management workflow
+
+Semver with pre-release identifiers. RC/stable flow: isolated release branch → full local
+verification → CI green on exact commit → distribution package + SHA256SUMS (verify by
+extracting the *downloaded* asset) → annotated tag `vX.Y.Z[-rc.N]` at verified commit →
+private GitHub Pre-release (or Release for stable) with assets. Never tag an unverified
+commit; never move an existing tag. Package script: `scripts/package_release.py`.
+
+## 12. Current known limitations
+
+- No POST-body/upload/JSON inspection (`.htaccess` mod_rewrite cannot).
+- TRACE/CONNECT handled by Apache core before rewrite (TRACE needs server-level
+  `TraceEnable off`; NG-026 is TRACK-only).
+- SetEnv exclusions do not work for per-dir rewrite — E-flag capture is the mechanism.
+- Production-like long-duration FP soak outstanding; browser-driven Gutenberg and
+  plugin/theme ZIP install/update flows untested; SEO/cache/security/form/backup plugins untested.
+- WooCommerce API-key auth over plain HTTP unvalidated (WC requires SSL).
+- LiteSpeed/OpenLiteSpeed unverified.
+
+## 13. Outstanding roadmap tasks
+
+See `docs/roadmap/PROJECT-ROADMAP.md`. Headline: production-like FP validation with
+rule attribution, browser-driven WP flows, plugin-category staging, LiteSpeed test
+environment, installer upgrade path, performance comparisons for optional modules.
+
+## 14. Permission and authorization boundaries
+
+Autonomous within charter scope (engineering, tests, docs, branches, PRs, RC/stable
+releases when acceptance criteria pass). **Owner approval still required for:** making the
+repository public, publishing to external package registries, changing license/trademark,
+deploying to production sites, modifying production server config, telemetry, real customer
+data, real payments, spending money, deleting important branches/history, weakening security.
+
+## 15. Resuming unfinished work
+
+Read this file + roadmap + status; `git status`, branch refs, and latest CI runs live;
+resume from `docs/roadmap/DEVELOPMENT-STATUS.md` "next highest-priority task". Do not
+redo completed research or repeat completed validation without a technical reason. At
+session end, update DEVELOPMENT-STATUS.md (completed, tested, hashes, CI ids, blockers, next actions).
