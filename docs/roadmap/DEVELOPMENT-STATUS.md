@@ -33,6 +33,8 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 - [x] Persistent memory: `AGENTS.md`, this roadmap/status pair
 - [x] Plugin-category staging: CF7 6.2.6 / Yoast 29.1 / WP Super Cache 3.1.7 / UpdraftPlus 1.26.17
       ZIP-installed via WP UI and activated; CF7 submission validated (mail_failed only from missing local MTA); synthetic 810-request volume pass with 0 blocks/rule hits
+- [x] Wordfence 9.2.1 + GeneratePress 3.6.1 theme ZIP transactions; CF7/GeneratePress overwrite-confirmation
+      updates completed; Chromium editor load (zero blocks); UpdraftPlus backupnow progresses via AJAX polls/resumption (completion not observed in staging window)
 
 ## In-progress milestones
 
