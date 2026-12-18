@@ -35,13 +35,18 @@ public template files (`.env.example`, `openapi.yaml`), health-style methods
 |---|---|---|---|
 | Integration corpus (fixtures + registry, per run) | 258 checks (incl. ~90 negative examples) | 0 unexpected 403s | 0 |
 | WordPress/WooCommerce staging flows (final run) | 56 recorded requests | 0 (`blocked_legitimate: []`) | 0 |
+| Synthetic volume pass (same staging site) | 810 requests (600 anonymous across 15 public paths ×40 rounds + 210 admin across 7 paths ×30), 1,309 s elapsed, all HTTP 200, 0 errors | 0 | 0 rule hits in the Apache log segment |
 | Attack positive controls (staging) | 5 query-string controls | — (all blocked) | NG-003, NG-006, NG-007, NG-018, NG-022 as expected |
 
-Duration/volume honesty: the staging evidence comes from short scripted sessions on
-2026-12-18 (minutes of traffic, dozens of flows, plus the standing automated corpus).
-**There was no multi-day or production-traffic soak, and none is claimed.** Request
-volumes above are the complete evidence base; extrapolating a production false-positive
-rate from them would be fabrication.
+Duration/volume honesty: the staging evidence comes from scripted sessions on
+2026-12-18 — dozens of flows plus one synthetic volume pass (810 requests over
+~22 minutes at ~0.6 req/s with per-request connection close against the SQLite-backed
+staging site; all 200, zero rule hits in the log segment). **There was no multi-day or
+production-traffic soak, and none is claimed.** Request volumes above are the complete
+evidence base; extrapolating a production false-positive rate from them would be
+fabrication. The volume pass used synthetic, representative paths only (public browsing,
+search incl. quoted/Unicode/near-miss phrases, REST, Store API cart, login/my-account,
+and seven admin screens incl. plugin settings pages) — no credentials or bodies logged.
 
 ## Non-firewall anomalies encountered (for completeness)
 

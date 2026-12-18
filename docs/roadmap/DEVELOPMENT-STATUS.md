@@ -31,13 +31,16 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 - [x] PR #1 merged to `main`; `main` set as default branch
 - [x] rc.2 tag + private GitHub Pre-release with verified assets/checksums
 - [x] Persistent memory: `AGENTS.md`, this roadmap/status pair
+- [x] Plugin-category staging: CF7 6.2.6 / Yoast 29.1 / WP Super Cache 3.1.7 / UpdraftPlus 1.26.17
+      ZIP-installed via WP UI and activated; CF7 submission validated (mail_failed only from missing local MTA); synthetic 810-request volume pass with 0 blocks/rule hits
 
 ## In-progress milestones
 
 - [x] `qa/1.0.0-readiness`: CI hardening (doc-link validation, packaging validation,
       weekly scheduled workflow, current action majors) — merged via PR #2 (`b197b87`),
       verified on `main` (build/unit/links/package/integration + Linux CI run `50270219101`).
-- [ ] Next 1.0.0 readiness work item (see below) — branch to be created when started.
+- [ ] `qa/1.0.0-wp-plugin-validation`: plugin-category staging + synthetic volume pass +
+      optional-module bench phases — this branch, pending PR CI + merge.
 
 ## Blocked milestones
 
