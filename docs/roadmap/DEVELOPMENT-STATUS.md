@@ -1,0 +1,56 @@
+# Development Status
+
+_Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live before acting._
+
+| Field | Value |
+|---|---|
+| Current version | `0.1.0-rc.2` (published Pre-release, untagged→tagged `v0.1.0-rc.2`) |
+| Release tag | `v0.1.0-rc.2` → annotated tag object `751aa24…`, target commit `836cf599d0ee9d3634dc930139009f0e51574770` |
+| GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v0.1.0-rc.2 (Pre-release, private repo; assets: `naab-gate-0.1.0-rc.2-apache.zip` sha256 `6d180180c08808e6b5fe0e11037a81ddc285d34eafbb2cda98ef7e5407b3a0cb`, `SHA256SUMS`) |
+| Main commit (at release) | `836cf599d0ee9d3634dc930139009f0e51574770` (merge of PR #1; parents `e12777f` + `a42dce6`) |
+| Active development branch | `qa/1.0.0-readiness` (this status file's commit; based on `main` @ `836cf59`) |
+| Default branch | `main` (repository remains **PRIVATE**) |
+| Latest verified CI runs | main push `50267751086` success @ `836cf59`; PR #1 runs `50261872716`/`50261834912` success @ `a42dce6`; staging/compat runs `50260768990`, `50255002368`, `50255528890` success |
+
+## Verification baseline (exact values)
+
+- Build consistency: PASS (`python scripts/build.py --check`, 32 rules)
+- Unit tests: 17/17 PASS
+- Apache integration: 258/258 PASS — Apache 2.4.72 (Win64, local) and Apache 2.4.68 (Linux CI)
+- WordPress staging: WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed false positives
+- WooCommerce: 11.4.1 — shop/cart/checkout (COD test gateway)/registration/REST/webhook/admin all PASS in staging
+- Release asset: downloaded post-publish, checksum MATCH, extracted installer install/status/remove byte-exact PASS
+
+## Completed milestones
+
+- [x] Comparative research + ADR + independent 29-rule core (rc.1 baseline `e12777f`)
+- [x] Three independent audit remediation rounds (installer safety, harness TypesConfig, NG-017/026, HSTS, BOM)
+- [x] Real WordPress/WooCommerce staging validation + FP/LiteSpeed/parity research docs
+- [x] Persian documentation set completed (summary fidelity)
+- [x] PR #1 merged to `main`; `main` set as default branch
+- [x] rc.2 tag + private GitHub Pre-release with verified assets/checksums
+- [x] Persistent memory: `AGENTS.md`, this roadmap/status pair
+
+## In-progress milestones
+
+- [ ] `qa/1.0.0-readiness`: CI hardening (doc-link validation, packaging validation,
+      weekly scheduled workflow, current action majors) — this branch, pending PR CI + merge.
+
+## Blocked milestones
+
+- LiteSpeed/OpenLiteSpeed verification — blocked on an available test environment (needs owner-provided instance or explicit go-ahead to provision one in an ephemeral account). Apache-only support stands meanwhile.
+- Production-like FP soak — blocked on authorized, privacy-safe traffic source. Synthetic/staging evidence only until then.
+
+## Next highest-priority task
+
+Merge this QA branch after green PR CI, then start 1.0.0 readiness item 2/1 (browser-driven
+WP flows + plugin-category staging; see PROJECT-ROADMAP.md). 
+
+## Outstanding release gates for 1.0.0
+
+1. Production-like FP validation documented (duration/volume/rule IDs).
+2. Browser-driven Gutenberg + plugin/theme ZIP install/update evidence.
+3. Representative SEO/cache/security/form/backup plugin staging results (exact versions).
+4. LiteSpeed verified by suite **or** explicitly excluded from 1.0 scope.
+5. Installer in-place upgrade path (design + regression tests) — only if scoped for 1.0.
+6. Full local + Linux CI green on the exact stable commit; package + checksums re-verified from published assets.
