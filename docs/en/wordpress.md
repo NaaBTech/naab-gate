@@ -31,16 +31,18 @@ tautology) were blocked with the expected rule IDs (NG-007/003/018/022/006).
 
 ### Limitations (explicit)
 
-- Browser-driven Gutenberg editing was **not** tested (editor page load + REST
-  create/publish were).
-- Plugin/theme ZIP installation and update transactions were **not** tested
-  (activation via `plugins.php` was).
+- Browser-driven Gutenberg editing was **not** fully tested: the editor loads and executes
+  in a real Chromium engine with zero blocked requests (CDP session, screenshot in staging),
+  but in-editor typing/saving was not reliably driven. REST create/publish were tested.
+- Plugin/theme ZIP installation was tested via the real WP upload UI (Wordfence,
+  GeneratePress theme, plus CF7/Yoast/WP Super Cache/UpdraftPlus in the research
+  addendum); ZIP **update** transactions and settings-save transactions were not driven
+  to completion (CF7 re-upload reached the update-confirmation screen).
 - Representative plugin categories were smoke-tested via real ZIP uploads through the
   WP admin UI (Contact Form 7 6.2.6, Yoast SEO 29.1, WP Super Cache 3.1.7, UpdraftPlus
-  1.26.17: install + activation + admin/frontend checks, zero blocks attributed to
-  NaaB Gate; CF7 submission validated end-to-end except local mail delivery).
-  Security plugins (e.g. Wordfence) were **not** tested, and no universal plugin
-  compatibility is claimed. See the addendum in
+  1.26.17, Wordfence Security 9.2.1: install + activation + admin/frontend checks, zero
+  blocks attributed to NaaB Gate; CF7 submission validated end-to-end except local mail
+  delivery). No universal plugin compatibility is claimed. See the addenda in
   [wordpress-woocommerce-compatibility.md](../research/wordpress-woocommerce-compatibility.md).
 - Production-traffic soak remains outstanding (see
   [false-positive-validation.md](../research/false-positive-validation.md)).

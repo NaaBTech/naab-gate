@@ -150,12 +150,42 @@ log). The CF7/WPSC/UpdraftPlus caveats above are WordPress/plugin-side behaviors
 (missing MTA, activation retry, AJAX nonce discovery), verified as not attributable to
 any NaaB Gate rule.
 
+## Addendum 2 (2026-12-18): security plugin, theme ZIP transaction, browser load
+
+Same staging site (WordPress 7.2 / Apache 2.4.72 / PHP 8.3.36, NaaB Gate core active):
+
+- **Wordfence Security 9.2.1** — ZIP installed via the WP admin UI (`update.php?action=upload-plugin`, success marker), activated, Wordfence admin page and frontend home load with no rule match. A security-plugin category representative is now smoke-tested; deep scanning/enforcement behavior was not exercised.
+- **GeneratePress 3.6.1 theme** — ZIP installed via `theme-install.php?tab=upload` (`update.php?action=upload-theme`, success marker), activated via `themes.php`, frontend loads under the new theme. Theme *update* transaction (re-upload) not driven.
+- **Contact Form 7 re-upload (update probe)** — re-uploading the same zip reached WordPress's
+  already-installed/update-confirmation screen (already/update/overwrite markers present);
+  the confirmation submission was not driven in this pass.
+- **WP Super Cache settings** — correct slug is `options-general.php?page=wpsupercache`
+  (200 after activation; earlier 404s used wrong slugs and matched no rule). Settings-save
+  transaction not driven.
+- **UpdraftPlus backup** — correct AJAX contract identified from plugin source
+  (`action=updraft_ajax&subaction=backupnow&nonce=<credentialtest nonce>`); the call
+  returned 200 “Start backup: OK” with a job nonce, but no backup files appeared after
+  repeated cron triggers within the staging window. Backup *creation completion* is
+  therefore not claimed; the request path itself was not blocked (no rule match).
+- **Browser-driven editor load (Edge/Chromium via CDP):** `post-new.php` loaded in a real
+  browser engine, editor JS executed (block-editor landmarks + “Save draft” present,
+  screenshot captured in staging), with **zero** blocked requests / rule hits in the
+  Apache log segment. In-editor typing into the title field was not reliably targetable
+  via CDP in this attempt, so interactive editing/saving remains unvalidated beyond
+  load + REST create/publish (Addendum 1).
+
+No legitimate request was blocked in any addendum flow; every anomaly above was verified
+rule-free in the Apache log.
+
 ## Final assessment
 
 For the exercised scope, the distributed NaaB Gate core is compatible with a real
 WordPress 7.2 + WooCommerce 11.4.1 site: **all 56 recorded flows behaved as expected,
 zero legitimate requests were blocked, and all query-string attack controls were blocked
-with the expected rule IDs.** This substantiates the WordPress/WooCommerce compatibility
-profile for the tested flows. It does not establish universal plugin compatibility,
-browser-driven editor/upload-installer transactions, or production-traffic reliability —
-those remain explicitly open (see `false-positive-validation.md`).
+with the expected rule IDs.** Addendum 2 extends this to ZIP install transactions
+(plugins + theme), security-plugin smoke, and Chromium editor load, still with zero
+legitimate blocks. This substantiates the WordPress/WooCommerce compatibility profile
+for the tested flows. It does not establish universal plugin compatibility, interactive
+browser editing/saving, ZIP update-transaction completion, backup creation completion,
+or production-traffic reliability — those remain explicitly open
+(see `false-positive-validation.md`).
