@@ -131,6 +131,25 @@ config) — none shipped in the product.
 5. Staging used SQLite (single-writer) and loopback only; production-typical MySQL +
    caching/object-cache stacks were not exercised.
 
+## Addendum (2026-12-18): plugin categories via ZIP installation
+
+The unaudited remainder — plugin ZIP install transactions and representative plugin
+categories — was exercised on the same staging site (WordPress 7.2 / Apache 2.4.72 /
+PHP 8.3.36, NaaB Gate core in the site `.htaccess`, rule attribution from the Apache log):
+
+| Plugin | Version | ZIP install via WP admin UI | Activation | Smoke evidence |
+|---|---|---|---|---|
+| Contact Form 7 | 6.2.6 | PASS (upload-plugin success) | PASS | Admin list 200; REST forms list 200 (default form present); frontend page renders form; multipart feedback submission reached CF7 validation, then passed validation (`invalid_fields: []`, `mail_failed` only because no local MTA exists) — all with no rule match |
+| Yoast SEO | 29.1 | PASS | PASS | Dashboard 200; frontend home page contains Yoast output |
+| WP Super Cache | 3.1.7 | PASS | PASS (second attempt; `advanced-cache.php` drop-in created) | Settings URL is `options-general.php?page=wpsupercache` (an early probe used the wrong slug and got a WP 404 with no rule match); frontend 200 with cache plugin active. Cache enablement/settings-save transaction not driven. |
+| UpdraftPlus | 1.26.17 | PASS | PASS | Admin page (`page=updraftplus`) 200. Manual-backup AJAX attempt returned 400/`0` with a generic nonce candidate (correct per-action nonce not discovered from page markup in this harness) — backup creation itself not driven; no rule matched. |
+| Security plugins (e.g. Wordfence) | — | NOT TESTED this round | — | Deferred: heavier activation/external-service surface; explicitly not claimed. |
+
+No legitimate request was blocked in this addendum (all flows rule=`None` in the Apache
+log). The CF7/WPSC/UpdraftPlus caveats above are WordPress/plugin-side behaviors
+(missing MTA, activation retry, AJAX nonce discovery), verified as not attributable to
+any NaaB Gate rule.
+
 ## Final assessment
 
 For the exercised scope, the distributed NaaB Gate core is compatible with a real

@@ -7,16 +7,20 @@ the integration tests; writes `tests/performance/results.json`).
 
 Method: throwaway Apache on `127.0.0.1`, static fixture site (tiny bodies, no PHP),
 35 legitimate corpus requests cycled round-robin, persistent connections per worker,
-100-request warm-up discarded, 2000 measured requests per phase, back-to-back phases on
-the same instance (only `.htaccess` toggled).
+100-request warm-up discarded, 1200 measured requests per phase, back-to-back phases on
+the same instance (only `.htaccess` toggled). Optional-module phases append the
+hardening / bots files after the core block.
 
-| Metric | Baseline (no firewall) | NaaB Gate core | Delta |
-|---|---|---|---|
-| Sequential mean latency | 0.756 ms | 1.285 ms | **+0.53 ms / request** |
-| Sequential p95 | 0.809 ms | 1.528 ms | +0.72 ms |
-| Concurrent (8 workers) throughput | 6196 req/s | 3365 req/s | −46% on this static loopback setup* |
-| Concurrent p95 | 1.819 ms | 2.905 ms | +1.09 ms |
-| Errors | 0 | 0 | — |
+| Phase | Sequential mean | Sequential p95 | Concurrent (8) throughput | Concurrent p95 | Errors |
+|---|---|---|---|---|---|
+| Baseline (no firewall) | 0.714 ms | 0.928 ms | 5087 req/s | 1.843 ms | 0 |
+| NaaB Gate core | 1.330 ms | 1.705 ms | 3311 req/s | 3.153 ms | 0 |
+| Core + hardening | 1.373 ms | 1.695 ms | 3250 req/s | 3.452 ms | 0 |
+| Core + bots | 1.431 ms | 1.805 ms | 3357 req/s | 3.243 ms | 0 |
+
+The optional modules add ≤0.1 ms sequential mean over the core alone in this run —
+within run-to-run noise. (An earlier 2000-request snapshot measured the core delta at
++0.53 ms; treat the core overhead as ≈0.5–0.6 ms/request on this setup.)
 
 \* *Throughput percentages on a sub-millisecond static-file baseline are dominated by
 fixed costs and run-to-run variance (earlier runs of the identical setup measured

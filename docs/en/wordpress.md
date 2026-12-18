@@ -35,9 +35,13 @@ tautology) were blocked with the expected rule IDs (NG-007/003/018/022/006).
   create/publish were).
 - Plugin/theme ZIP installation and update transactions were **not** tested
   (activation via `plugins.php` was).
-- Compatibility with SEO, caching, security, contact-form, and backup plugins is
-  **not established** (not installed in staging). No universal plugin compatibility
-  is claimed.
+- Representative plugin categories were smoke-tested via real ZIP uploads through the
+  WP admin UI (Contact Form 7 6.2.6, Yoast SEO 29.1, WP Super Cache 3.1.7, UpdraftPlus
+  1.26.17: install + activation + admin/frontend checks, zero blocks attributed to
+  NaaB Gate; CF7 submission validated end-to-end except local mail delivery).
+  Security plugins (e.g. Wordfence) were **not** tested, and no universal plugin
+  compatibility is claimed. See the addendum in
+  [wordpress-woocommerce-compatibility.md](../research/wordpress-woocommerce-compatibility.md).
 - Production-traffic soak remains outstanding (see
   [false-positive-validation.md](../research/false-positive-validation.md)).
 - WooCommerce API-key authentication over plain HTTP was not validated (WooCommerce

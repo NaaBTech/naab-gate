@@ -124,6 +124,8 @@ def main():
     fixtures = json.loads((ROOT / "tests" / "fixtures" / "requests.json").read_text(encoding="utf-8"))
     corpus = fixtures["core_allow"]
     core = (ROOT / "dist" / "apache" / ".htaccess").read_text(encoding="utf-8")
+    hardening = (ROOT / "dist" / "apache" / "hardening.htaccess.optional").read_text(encoding="utf-8")
+    bots = (ROOT / "dist" / "apache" / "bots.htaccess.optional").read_text(encoding="utf-8")
 
     workdir = pathlib.Path(tempfile.mkdtemp(prefix="naabgate-bench-"))
     inst = ApacheInstance(binary, workdir).prepare()
@@ -136,7 +138,9 @@ def main():
         inst.start()
         version = one_request(inst.port, {"method": "GET", "path": "/"})
         results["baseline_sanity_status"] = version[1]
-        for label, htaccess in [("baseline_no_firewall", ""), ("naab_gate_core", core)]:
+        for label, htaccess in [("baseline_no_firewall", ""), ("naab_gate_core", core),
+                                ("naab_gate_core_plus_hardening", core + "\n" + hardening),
+                                ("naab_gate_core_plus_bots", core + "\n" + bots)]:
             inst.set_htaccess(htaccess)
             run_phase(inst.port, corpus, 100, 4)  # warm-up, discarded
             seq = run_phase(inst.port, corpus, args.requests, 1)
