@@ -2,7 +2,7 @@
 
 Everything on this page requires access to the **main Apache configuration** (VirtualHost or
 `httpd.conf`). None of it works from `.htaccess`, and none of it is part of the tested
-0.1.0-rc.1 distribution — it is a reference for administrators, kept separate so shared-hosting
+0.1.0-rc.2 distribution — it is a reference for administrators, kept separate so shared-hosting
 users are never led to paste invalid directives into `.htaccess` (a guaranteed HTTP 500).
 
 ## Server-scope hardening
@@ -33,7 +33,7 @@ See logging.md for the full rationale and what not to log.
 The future Advanced edition is expected to follow the design proven by nG-SetEnvIf-class
 projects: `SetEnvIfExpr` rules set `NAAB_GATE_RULE`, a final authorization block denies, and
 the env var feeds logging — with a detection-only mode that logs without denying.
-**This tier is not implemented or tested in 0.1.0-rc.1.** The sketch below is illustrative
+**This tier is not implemented or tested in 0.1.0-rc.2.** The sketch below is illustrative
 of the shape only; treat any deployment of it as your own server engineering to validate:
 
 ```apache

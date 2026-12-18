@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted for 0.1.0-rc.1 |
+| Status | Accepted for 0.1.0-rc.1; carried forward to 0.1.0-rc.2 |
 | Date | 2026-12-18 |
 | Basis | `docs/research/competitive-analysis.md` (primary-source research, same date) |
 
