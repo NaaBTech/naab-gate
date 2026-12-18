@@ -1,0 +1,111 @@
+# BEGIN NAAB GATE WORDPRESS PROFILE (optional compatibility layer)
+# NaaB Gate - WordPress profile - (c) NaaB Tech
+#
+# OPTIONAL. This profile adds WordPress-specific hardening on top of
+# the generic NaaB Gate core. It never disables core rules and never
+# bypasses whole administrative areas. Compatibility is achieved by
+# the core being conservative by design: typical WordPress traffic
+# (wp-admin, REST API /wp-json/, admin-ajax.php, media uploads via
+# POST bodies) is not inspected destructively. See
+# docs/en/wordpress.md for the tested request shapes.
+#
+# Install: append below the NaaB Gate core block in the site-root
+# .htaccess (WordPress itself lives in the root or a subdirectory;
+# if WordPress is in a subdirectory, adjust the anchored paths).
+
+# --- 1. Block direct access to the WordPress readme (version fingerprint) ---
+<FilesMatch "^readme\.html$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# --- 2. Block the web installer after setup ---
+# After WordPress is installed, direct hits on wp-admin/install.php
+# are probes. Remove/comment this rule only during a first install
+# or a reinstall that legitimately needs the installer.
+<IfModule mod_rewrite.c>
+    RewriteRule ^wp-admin/install\.php$ - [F,L]
+</IfModule>
+
+# --- 3. OPTIONAL: restrict xmlrpc.php ---
+# XML-RPC is used by the WordPress mobile app, Jetpack and some
+# legacy integrations; it is also a brute-force/amplification target.
+# NaaB Gate core deliberately does NOT block it (generic product).
+# If your site does not need XML-RPC at all, uncomment the deny-all
+# block below. If you need Jetpack, fetch Jetpack's CURRENT IP ranges
+# from https://jetpack.com/ips-v4.txt at install time — do not ship
+# a copied IP list, it goes stale.
+#
+# <Files "xmlrpc.php">
+#     <IfModule mod_authz_core.c>
+#         Require all denied
+#     </IfModule>
+#     <IfModule !mod_authz_core.c>
+#         Order allow,deny
+#         Deny from all
+#     </IfModule>
+# </Files>
+
+# --- 4. Prevent PHP execution in the uploads directory ---
+# This must live in wp-content/uploads/.htaccess (search engines and
+# WordPress cache plugins place their own files there — merge, do
+# not overwrite). Template (works with mod_php; with PHP-FPM the
+# php_flag line is ignored and you need server-config instead):
+#
+#   <IfModule mod_php.c>
+#       php_flag engine off
+#   </IfModule>
+#   <FilesMatch "\.(php[0-9]*|phtml|phps|cgi|pl)$">
+#       <IfModule mod_authz_core.c>
+#           Require all denied
+#       </IfModule>
+#       <IfModule !mod_authz_core.c>
+#           Order allow,deny
+#           Deny from all
+#       </IfModule>
+#   </FilesMatch>
+#
+# The rewrite variant below assumes WordPress in the web root.
+# Uncomment only in wp-content/uploads/.htaccess:
+#
+# <IfModule mod_rewrite.c>
+#     RewriteEngine On
+#     RewriteRule \.(php[0-9]*|phtml|phps|cgi|pl)$ - [F,L]
+# </IfModule>
+
+# --- 5. Example false-positive exclusions (all commented by default) ---
+# Uncomment ONLY for a reproduced, understood false positive, and
+# prefer the narrowest location scope your host allows. Exclusions
+# use RewriteRule E-flag capture BEFORE the NaaB Gate core block
+# (SetEnv does NOT work here: it applies at fixup time, after
+# per-directory rewrite runs — see docs/en/configuration.md).
+#
+# Site search that must find the literal phrase "union select"
+# (scoped to the search endpoint only):
+# <IfModule mod_rewrite.c>
+#     RewriteEngine On
+#     RewriteCond %{REQUEST_URI} ^/search/ [NC]
+#     RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]
+# </IfModule>
+#
+# Plugin settings page broken by a specific rule (reproduce first,
+# then scope it to that admin path):
+# <IfModule mod_rewrite.c>
+#     RewriteEngine On
+#     RewriteCond %{REQUEST_URI} ^/wp-admin/ [NC]
+#     RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG011:1]
+# </IfModule>
+#
+# Emergency: disable the whole core block (debugging aid only —
+# leaves the site unprotected; re-enable immediately):
+# <IfModule mod_rewrite.c>
+#     RewriteEngine On
+#     RewriteRule .* - [E=NAAB_GATE_DISABLE:1]
+# </IfModule>
+
+# END NAAB GATE WORDPRESS PROFILE

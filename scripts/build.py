@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Validate the NaaB Gate rule registry and generate dist/apache files.
+
+Canonical source: rules/registry/rules.json
+Generated (do not hand-edit rule blocks):
+  dist/apache/.htaccess              (core module, default-enabled rules)
+  dist/apache/bots.htaccess.optional (optional bots module, off unless included)
+Copied verbatim by the build:
+  rules/apache/hardening.htaccess            -> dist/apache/hardening.htaccess.optional
+  rules/profiles/wordpress.htaccess          -> dist/apache/wordpress.htaccess.optional
+
+Usage: python scripts/build.py [--check]
+  --check  validate only; fail if generated files differ from what is on disk.
+"""
+import json
+import pathlib
+import re
+import shutil
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+REGISTRY = ROOT / "rules" / "registry" / "rules.json"
+DIST = ROOT / "dist" / "apache"
+
+REQUIRED_FIELDS = [
+    "id", "name", "category", "module", "target", "pattern", "severity",
+    "confidence", "default_enabled", "description", "rationale",
+    "compatibility_notes", "false_positive_scenarios", "exclusion_env",
+    "references", "positive_examples", "negative_examples", "last_reviewed",
+]
+SEVERITIES = {"critical", "high", "medium", "low"}
+CONFIDENCES = {"high", "medium", "low"}
+MODULES = {"core", "bots"}
+TARGETS = {
+    "QUERY_STRING", "REQUEST_URI", "HTTP_USER_AGENT", "HTTP_REFERER",
+    "HTTP_COOKIE", "REQUEST_METHOD", "THE_REQUEST",
+}
+
+
+def load_registry():
+    with open(REGISTRY, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def validate(data):
+    errors = []
+    rules = data.get("rules", [])
+    ids = [r.get("id", "") for r in rules]
+    if len(ids) != len(set(ids)):
+        dupes = sorted({i for i in ids if ids.count(i) > 1})
+        errors.append(f"duplicate rule IDs: {dupes}")
+    for rule in rules:
+        rid = rule.get("id", "<missing>")
+        for field in REQUIRED_FIELDS:
+            if field not in rule or rule[field] in ("", None):
+                errors.append(f"{rid}: missing/empty field '{field}'")
+        if rule.get("severity") not in SEVERITIES:
+            errors.append(f"{rid}: bad severity {rule.get('severity')!r}")
+        if rule.get("confidence") not in CONFIDENCES:
+            errors.append(f"{rid}: bad confidence {rule.get('confidence')!r}")
+        if rule.get("module") not in MODULES:
+            errors.append(f"{rid}: bad module {rule.get('module')!r}")
+        if rule.get("target") not in TARGETS:
+            errors.append(f"{rid}: bad target {rule.get('target')!r}")
+        if rule.get("apache_match") not in (None, "rule_pattern"):
+            errors.append(f"{rid}: bad apache_match {rule.get('apache_match')!r}")
+        if rule.get("apache_match") == "rule_pattern" and rule.get("target") != "REQUEST_URI":
+            errors.append(f"{rid}: apache_match=rule_pattern requires target REQUEST_URI")
+        pattern = rule.get("pattern", "")
+        if " " in pattern:
+            errors.append(f"{rid}: pattern contains a literal space (Apache config token would break)")
+        if "#" in pattern:
+            errors.append(f"{rid}: pattern contains '#' (config comment/deimiter hazard)")
+        expected_env = "NAAB_GATE_EXCLUDE_" + rid.replace("-", "")
+        if rid.startswith("NG-") and rule.get("exclusion_env") != expected_env:
+            errors.append(f"{rid}: exclusion_env should be {expected_env}")
+        try:
+            rx = re.compile(pattern, re.IGNORECASE)
+        except re.error as exc:
+            errors.append(f"{rid}: pattern does not compile under Python re (smoke check): {exc}")
+            continue
+        for ex in rule.get("positive_examples", []):
+            if not rx.search(ex):
+                errors.append(f"{rid}: POSITIVE example does not match: {ex[:80]!r}")
+        for ex in rule.get("negative_examples", []):
+            if rx.search(ex):
+                errors.append(f"{rid}: NEGATIVE example unexpectedly matches: {ex[:80]!r}")
+        if not rule.get("positive_examples"):
+            errors.append(f"{rid}: no positive examples")
+        if not rule.get("negative_examples"):
+            errors.append(f"{rid}: no negative examples")
+    return errors
+
+
+def render_block(rules, version, optional):
+    lines = []
+    title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
+    lines.append(f"# BEGIN NAAB GATE {version} [{title}]")
+    lines.append("# NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech")
+    lines.append("# Stop malicious requests before they reach your application.")
+    if optional:
+        lines.append("# OPTIONAL: User-Agent / Referer based friction rules only.")
+        lines.append("# These signals are attacker-controlled and trivially spoofed;")
+        lines.append("# they are noise reduction, never a security boundary.")
+    lines.append("# Requirements: Apache 2.4, mod_rewrite, .htaccess enabled (AllowOverride).")
+    lines.append("# Limitation: this edition inspects URL, query string and selected")
+    lines.append("# headers only. It does NOT inspect the request body (POST data).")
+    lines.append("# Emergency off-switch (place BEFORE this block, inside IfModule mod_rewrite.c):")
+    lines.append("#   RewriteRule .* - [E=NAAB_GATE_DISABLE:1]")
+    lines.append("# Per-rule opt-out (place BEFORE this block), e.g. NG-003 everywhere:")
+    lines.append("#   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]")
+    lines.append("# Scoped opt-out (only under /search/):")
+    lines.append("#   RewriteCond %{REQUEST_URI} ^/search/ [NC]")
+    lines.append("#   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]")
+    lines.append("# NOTE: do not use SetEnv for exclusions. mod_env applies SetEnv at")
+    lines.append("# fixup time, after per-directory rewrite has run, so %{ENV:...} checks")
+    lines.append("# would see an empty value on the first pass (verified on Apache 2.4.72).")
+    lines.append("")
+    lines.append("<IfModule mod_rewrite.c>")
+    lines.append("RewriteEngine On")
+    for rule in rules:
+        lines.append("")
+        lines.append(f"# {rule['id']} {rule['name']} [{rule['severity']}/{rule['confidence']}]")
+        lines.append("RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$")
+        lines.append(f"RewriteCond %{{ENV:{rule['exclusion_env']}}} !^1$")
+        if rule.get("apache_match") == "rule_pattern":
+            # Pattern matches the per-directory local path (no leading slash,
+            # no query string) — see NG-027 rationale in the registry.
+            lines.append(f"RewriteRule {rule['pattern']} - [F,E=NAAB_GATE_RULE:{rule['id']}]")
+        else:
+            lines.append(f"RewriteCond %{{{rule['target']}}} {rule['pattern']} [NC]")
+            lines.append(f"RewriteRule .* - [F,E=NAAB_GATE_RULE:{rule['id']}]")
+    lines.append("")
+    lines.append("</IfModule>")
+    lines.append("")
+    lines.append(f"# END NAAB GATE {version}")
+    return "\n".join(lines) + "\n"
+
+
+COMPANIONS = [
+    ("rules/apache/hardening.htaccess", "hardening.htaccess.optional"),
+    ("rules/profiles/wordpress.htaccess", "wordpress.htaccess.optional"),
+]
+
+
+def companion_sources(root=ROOT):
+    return [(root / src, dst) for src, dst in COMPANIONS]
+
+
+def missing_companions(root=ROOT):
+    return [str(src) for src, _dst in companion_sources(root) if not src.exists()]
+
+
+def main():
+    check_only = "--check" in sys.argv
+    data = load_registry()
+    version = data.get("registry_version", "0.0.0")
+    errors = validate(data)
+    if errors:
+        print("REGISTRY VALIDATION FAILED:")
+        for e in errors:
+            print(" -", e)
+        return 1
+    rules = data["rules"]
+    core = [r for r in rules if r["module"] == "core" and r["default_enabled"]]
+    bots = [r for r in rules if r["module"] == "bots"]
+    outputs = {
+        DIST / ".htaccess": render_block(core, version, optional=False),
+        DIST / "bots.htaccess.optional": render_block(bots, version, optional=True),
+    }
+    # Verbatim-copied companions (not registry-generated). Required inputs:
+    # a missing companion fails the build/check closed (audit P2) instead of
+    # silently leaving a stale dist artifact in place.
+    missing = missing_companions()
+    if missing:
+        print("BUILD FAILED: required companion source(s) missing:")
+        for src in missing:
+            print(" -", src)
+        return 1
+    for src, dst_name in companion_sources():
+        outputs[DIST / dst_name] = src.read_text(encoding="utf-8")
+
+    DIST.mkdir(parents=True, exist_ok=True)
+    changed = []
+    for path, content in outputs.items():
+        # LF line endings for Apache portability on Linux shared hosting.
+        content = content.replace("\r\n", "\n")
+        if check_only:
+            current = path.read_text(encoding="utf-8").replace("\r\n", "\n") if path.exists() else None
+            if current != content:
+                changed.append(str(path))
+        else:
+            if not path.exists() or path.read_text(encoding="utf-8").replace("\r\n", "\n") != content:
+                changed.append(str(path))
+            path.write_bytes(content.encode("utf-8"))
+    if check_only and changed:
+        print("--check FAILED: generated files out of date:")
+        for c in changed:
+            print(" -", c)
+        print("Run: python scripts/build.py")
+        return 1
+    print(f"OK: {len(rules)} rules validated ({len(core)} core enabled, {len(bots)} optional bots).")
+    print("Generated:", ", ".join(p.name for p in outputs))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Installer backups (never commit; may contain site config)
+*.naabgate-backup-*
+.htaccess.backup-*
+
+# Local test artifacts
+tests/performance/results.local.json
+*.pid
+error.log
+access.log
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

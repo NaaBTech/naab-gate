@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-unit:
+    name: Registry validation + unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build check (dist must match registry)
+        run: python scripts/build.py --check
+      - name: Unit tests
+        run: python -m unittest discover -s tests/unit -v
+
+  apache-integration:
+    name: Apache 2.4 integration tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Apache httpd
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2
+          apache2 -v
+      - name: Integration tests against real Apache
+        run: python tests/integration/run_apache_tests.py --binary /usr/sbin/apache2
+
+  performance:
+    name: Benchmark (informational artifact)
+    runs-on: ubuntu-latest
+    needs: apache-integration
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Apache httpd
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2
+      - name: Run benchmark
+        run: python tests/performance/bench.py --binary /usr/sbin/apache2 --requests 800 --concurrency 8 --output bench-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: performance-results
+          path: bench-results.json
+          if-no-files-found: error

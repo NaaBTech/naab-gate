@@ -1,0 +1,61 @@
+{
+  "binary": "httpd.exe",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.1",
+  "requests_per_phase": 2000,
+  "concurrency": 8,
+  "corpus_cases": 35,
+  "phases": {
+    "baseline_no_firewall": {
+      "sequential": {
+        "requests": 2000,
+        "concurrency": 1,
+        "errors": 0,
+        "elapsed_s": 1.518,
+        "requests_per_s": 1317.1,
+        "mean_ms": 0.756,
+        "p50_ms": 0.586,
+        "p95_ms": 0.809,
+        "p99_ms": 1.265
+      },
+      "concurrent": {
+        "requests": 2000,
+        "concurrency": 8,
+        "errors": 0,
+        "elapsed_s": 0.323,
+        "requests_per_s": 6196.0,
+        "mean_ms": 1.237,
+        "p50_ms": 1.068,
+        "p95_ms": 1.819,
+        "p99_ms": 2.54
+      }
+    },
+    "naab_gate_core": {
+      "sequential": {
+        "requests": 2000,
+        "concurrency": 1,
+        "errors": 0,
+        "elapsed_s": 2.578,
+        "requests_per_s": 775.9,
+        "mean_ms": 1.285,
+        "p50_ms": 1.136,
+        "p95_ms": 1.528,
+        "p99_ms": 1.961
+      },
+      "concurrent": {
+        "requests": 2000,
+        "concurrency": 8,
+        "errors": 0,
+        "elapsed_s": 0.594,
+        "requests_per_s": 3364.8,
+        "mean_ms": 2.143,
+        "p50_ms": 1.996,
+        "p95_ms": 2.905,
+        "p99_ms": 6.289
+      }
+    }
+  },
+  "baseline_sanity_status": 200,
+  "concurrent_overhead_pct": 45.69,
+  "note": "Localhost loopback, throwaway Apache, static fixture site returning tiny bodies. Relative overhead on a real PHP application will be smaller; absolute numbers are machine-specific and must not be quoted as product-wide guarantees."
+}

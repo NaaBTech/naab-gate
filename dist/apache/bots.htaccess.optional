@@ -1,0 +1,44 @@
+# BEGIN NAAB GATE 0.1.0-rc.2 [OPTIONAL BOTS MODULE (not included by default)]
+# NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech
+# Stop malicious requests before they reach your application.
+# OPTIONAL: User-Agent / Referer based friction rules only.
+# These signals are attacker-controlled and trivially spoofed;
+# they are noise reduction, never a security boundary.
+# Requirements: Apache 2.4, mod_rewrite, .htaccess enabled (AllowOverride).
+# Limitation: this edition inspects URL, query string and selected
+# headers only. It does NOT inspect the request body (POST data).
+# Emergency off-switch (place BEFORE this block, inside IfModule mod_rewrite.c):
+#   RewriteRule .* - [E=NAAB_GATE_DISABLE:1]
+# Per-rule opt-out (place BEFORE this block), e.g. NG-003 everywhere:
+#   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]
+# Scoped opt-out (only under /search/):
+#   RewriteCond %{REQUEST_URI} ^/search/ [NC]
+#   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]
+# NOTE: do not use SetEnv for exclusions. mod_env applies SetEnv at
+# fixup time, after per-directory rewrite has run, so %{ENV:...} checks
+# would see an empty value on the first pass (verified on Apache 2.4.72).
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+
+# NG-101 Vulnerability-scanner user-agent signatures (OPTIONAL) [low/medium]
+RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG101} !^1$
+RewriteCond %{HTTP_USER_AGENT} (?:sqlmap|nikto|dirbuster|w3af|masscan|zgrab|nuclei|openvas|nessus|hydra|havij|whatweb) [NC]
+RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-101]
+
+# NG-102 Null byte or CRLF sequence in user-agent (OPTIONAL) [low/medium]
+RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG102} !^1$
+RewriteCond %{HTTP_USER_AGENT} (?:%00|%0d%0a|%0a%0d) [NC]
+RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-102]
+
+# NG-103 Injection signatures in referrer (OPTIONAL) [low/low]
+RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG103} !^1$
+RewriteCond %{HTTP_REFERER} (?:%00|%0d%0a|(?:<|%3c)\s*script(?=[\s>/%])|union(?:\s|\+|%20)+(?:all(?:\s|\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)) [NC]
+RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-103]
+
+</IfModule>
+
+# END NAAB GATE 0.1.0-rc.2

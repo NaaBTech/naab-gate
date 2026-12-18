@@ -1,0 +1,93 @@
+# BEGIN NAAB GATE HARDENING (optional companion module)
+# NaaB Gate - Apache Hardening - (c) NaaB Tech
+#
+# This file is OPTIONAL and SEPARATE from the core request firewall.
+# It contains server-hardening directives, not request filtering.
+#
+# Before merging it into your .htaccess, know the requirements:
+#   - <FilesMatch> and <IfModule>   : allowed in .htaccess (FileInfo)
+#   - Options -Indexes              : needs AllowOverride Options
+#   - Header (mod_headers)          : needs mod_headers loaded and
+#                                     AllowOverride permitting it
+# If your host restricts AllowOverride and the site returns HTTP 500
+# after adding this file, comment out the Options line first, then
+# the Header block. See docs/en/troubleshooting.md.
+#
+# Server-scope-only directives such as ServerSignature / ServerTokens
+# are intentionally NOT active here: they are invalid in .htaccess
+# and belong in the main server configuration. A commented reference
+# is in docs/en/advanced.md.
+
+# --- 1. Deny web access to Apache config files (.htaccess/.htpasswd) ---
+<FilesMatch "^\.ht">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# --- 2. Deny web access to environment files ---
+# Template files (.env.example / .sample / .template) stay public,
+# matching core rule NG-018.
+<FilesMatch "^\.env(?!\.(example|sample|template)$)(\..*)?$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# --- 3. Deny database dumps, backups and PHP error logs ---
+<FilesMatch "\.(sql|bak|old|orig|save)$|~$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<FilesMatch "^(error_log|php_errorlog)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# --- 4. Disable directory listing ---
+# Requires AllowOverride Options. If unsure, comment this line out;
+# your host may already disable indexes server-wide.
+Options -Indexes
+
+# --- 5. Security response headers (mod_headers) ---
+# No Content-Security-Policy is set by default: a wrong CSP breaks
+# themes/plugins. See docs/en/hardening-and-headers.md for a tuning
+# process and a commented CSP template.
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set X-Permitted-Cross-Domain-Policies "none"
+    # Modern guidance: disable the legacy XSS auditor (X-XSS-Protection: 0).
+    # Browsers that still honor "1; mode=block" can be tricked into
+    # blocking safe scripts.
+    Header always set X-XSS-Protection "0"
+    # HSTS only over HTTPS, otherwise browsers may pin plain-HTTP visits.
+    # Host-only by default: do NOT add includeSubDomains unless HTTPS is
+    # verified working on EVERY subdomain (browsers will force HTTPS for all
+    # of them for the whole max-age, including subdomains you do not control).
+    # Explicit opt-in (replace the line below; read docs/en/hardening-and-headers.md first):
+    # Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains" "expr=%{HTTPS} == 'on'"
+    Header always set Strict-Transport-Security "max-age=63072000" "expr=%{HTTPS} == 'on'"
+</IfModule>
+
+# END NAAB GATE HARDENING

@@ -1,0 +1,90 @@
+# Changelog
+
+All notable changes to NaaB Gate are documented here.
+Versioning is by rule-ID stability: released IDs keep their meaning; pattern changes that
+alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
+
+## [0.1.0-rc.1] — 2026-12-18
+
+First release candidate. Verified state at release:
+
+- Comparative research completed from primary sources (personal Gist reviewed in full;
+  supplied 8G v1.5 archive analyzed line-by-line; 7G/6G, nG-SetEnvIf, BBQ, Deny All, htpw,
+  ModSecurity/CRS, SamWaf) — `docs/research/competitive-analysis.md`.
+- Architecture decision recorded (Apache 2.4 `.htaccess` core; server-config Advanced tier
+  and Nginx/PHP editions deferred with reasons) — `docs/architecture/architecture-decision-record.md`.
+- 29 core rules (NG-001…NG-029) + 3 optional bots rules (NG-101…NG-103), implemented
+  independently from a canonical registry with per-rule metadata and positive/negative
+  corpus entries. Generated dist files are build-checked in CI.
+- **Real-Apache integration suite: 99/99 checks pass** on Apache 2.4.72 (Win64):
+  attack shapes blocked, legitimate shapes (incl. WordPress-like admin/REST/AJAX/login,
+  Unicode, generic APIs) allowed, per-rule and scoped exclusions verified, global
+  off-switch verified, optional modules and subdirectory installs verified, POST-body
+  non-inspection verified as a documented limitation. Live WordPress soak not yet run.
+- Unit tests: 9/9 (registry validation, import hygiene, installer round-trip + CRLF safety).
+- Performance measured (Apache 2.4.72, loopback static site): ≈ +0.5 ms per legitimate
+  request sequential mean; see docs/en/performance.md for methodology and caveats.
+- Key empirical findings baked into the design (all verified on 2.4.72, documented in
+  limitations.md): `SetEnv` exclusions cannot work for per-dir rewrite (E-flag capture
+  used instead); TRACE is core-answered before `.htaccess`; single-encoded traversal is
+  core-normalized away (rules target literal/double-encoded/overlong spellings via
+  `THE_REQUEST`); bare `\\` patterns are mangled by config tokenization (`\x5c` used).
+- Safe installer (`scripts/install.py`): dry-run by default, timestamped backups,
+  duplicate-install refusal, conflict-marker warnings, CRLF preservation.
+- English documentation complete for the supported scope; Persian documentation covers
+  overview/installation/configuration/limitations/troubleshooting (rule-reference,
+  performance, logging and advanced pages are English-only in this RC).
+
+### Remaining work before 1.0.0 (explicitly not claimed as done)
+
+- Live WordPress + WooCommerce + common plugin soak test on Apache (shapes tested;
+  full stack not yet exercised).
+- LiteSpeed / OpenLiteSpeed compatibility verification (currently **not** claimed).
+- Linux Apache CI results reviewed (workflow added; Windows-local results are the
+  published snapshot in performance.md until CI numbers are recorded).
+- Longer false-positive soak on a production-like site with advanced logging enabled.
+- Persian translations for the remaining English pages.
+- Optional Nginx edition and Apache server-config ("Advanced") edition — separate
+  implementations with their own test suites (roadmap, not 1.0.0 blockers unless the
+  product scope is changed).
+
+## [0.1.0-rc.2] — 2026-12-18
+
+Remediation of three independent audits of 0.1.0-rc.1 (2026-12-18), prepared on the
+isolated `release/0.1.0-rc.2` branch for Linux CI verification. The RC remains
+**untagged/unpublished** until Linux GitHub Actions is green; local verification below
+is Apache 2.4.72 (Win64) plus Debian 2.4.68 results reported by the auditors.
+
+- Installer: exact marker state machine (orphan/duplicate/nested/mismatched/unknown
+  `NAAB GATE` markers refused; optional-module markers never parsed as core terminators);
+  UTF-8 BOM files refused fail-closed (Apache itself 500s on them) with no modification
+  and no backup; regression tests for all malformed-marker shapes, BOM, and optional-block
+  preservation on core removal.
+- Linux harness: test-local `TypesConfig` (Debian `AH01597` startup failure fixed);
+  startup errors now include the Apache error-log tail.
+- NG-017: target changed `REQUEST_URI` → `THE_REQUEST` (Apache normalization decodes
+  `%3E` before conds run; `%3E`-only paths escaped the old rule). Separate `%3C`-only
+  and `%3E`-only positives retained.
+- NG-026: TRACK-only (CONNECT removed from the rule; core 400-before-rewrite documented
+  instead of claimed). Documentation drift corrected in all languages.
+- Hardening: HSTS host-only by default (`includeSubDomains` demoted to a commented,
+  prominently-warned opt-in); static unit assertion on the active generated directive.
+- Tests: allow-cases now fail on 5xx; explicit `expect_status` for core-answered
+  CONNECT (400) / TRACE (200/405); every registry positive/negative example now runs
+  against real Apache/PCRE; missing companion sources fail the build closed.
+  Counts: integration 258/258, unit 17/17 (local Apache 2.4.72 run).
+- Follow-up audit (FUP-01…03, TQ-01/02): duplicate blocks of *any* managed kind
+  (bots/hardening/WordPress, not just core) refused; BEGIN markers parsed by exact
+  anchored grammars (trailing garbage refused); install/remove round-trip restores
+  existing files byte-for-byte (LF/CRLF, with/without leading blank lines) by
+  consuming only the separator the installer inserted; registry positives now run
+  with only their own rule enabled so each 403 is attributable (this exposed and
+  fixed one misattributed NG-028 corpus example — its QS payload is NG-013's);
+  BOM-recovery leg asserts exactly HTTP 200.
+- Final installer hardening: a separate candidate-detection stage now catches
+  near-match markers (altered spacing/case/indentation, tabs, attached suffixes
+  such as `GATEfoo`) before the exact supported grammar is applied, so malformed
+  BEGIN/END pairs refuse install/remove fail-closed instead of being ignored;
+  ordinary unrelated comments are not candidates.
+- Docs: `FollowSymLinks`/`SymLinksIfOwnerMatch` prerequisite + `AH00670` troubleshooting;
+  BOM prerequisite; AGPL "How to Apply" header corrected to NaaB Gate.

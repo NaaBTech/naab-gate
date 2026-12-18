@@ -1,0 +1,984 @@
+{
+  "product": "NaaB Gate",
+  "registry_version": "0.1.0-rc.2",
+  "last_reviewed": "2026-12-18",
+  "notes": [
+    "Canonical rule definitions for NaaB Gate. dist/apache files are generated from this registry by scripts/build.py; do not edit generated rule blocks by hand.",
+    "Patterns are Apache PCRE (mod_rewrite RewriteCond). Patterns contain no literal space characters and no '#' characters; word separators are expressed with \\s, \\+, %20, %09 etc.",
+    "Severity scale: critical > high > medium > low. Confidence scale: high > medium > low. Confidence describes how specific the signature is, not overall protection.",
+    "Every rule is opt-out individually with an E-flag capture placed BEFORE the NaaB Gate block, e.g. RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1] (see docs/en/configuration.md). SetEnv is NOT the mechanism: mod_env applies it at fixup time, after per-directory rewrite has already run (verified on Apache 2.4.72).",
+    "Apache mod_rewrite in .htaccess context cannot inspect the request body. No rule in this registry claims body inspection."
+  ],
+  "rules": [
+    {
+      "id": "NG-001",
+      "name": "Null byte or CRLF sequence in query string",
+      "category": "malformed-request",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:%00|%0d%0a|%0a%0d)",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "Encoded NUL byte or CRLF pair inside the query string.",
+      "rationale": "NUL bytes were historically used to truncate strings in C-based layers; CRLF pairs in a value are the classic response-splitting/header-injection probe. Legitimate clients percent-encode CR/LF in free text, but a CRLF *pair* or NUL in a query value is not produced by normal form or link traffic.",
+      "compatibility_notes": "Some legacy applications pass binary data in query strings. exclude via the E-flag capture for NAAB_GATE_EXCLUDE_NG001 (see docs/en/configuration.md) for the affected location only.",
+      "false_positive_scenarios": [
+        "Legacy export endpoints that embed binary blobs in GET parameters"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG001",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html"
+      ],
+      "positive_examples": [
+        "file=report%00.pdf",
+        "next=%0d%0aSet-Cookie:x"
+      ],
+      "negative_examples": [
+        "q=hello%20world",
+        "name=Jos%C3%A9",
+        "filter=price%3A10-20"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-002",
+      "name": "Path traversal sequence in query string",
+      "category": "path-traversal",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:\\.\\.|%2e%2e|%252e%252e)(?:/|%2f|%5c|%252f)",
+      "severity": "high",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "Dot-dot segment followed by a separator, raw, single-encoded or double-encoded, in the query string.",
+      "rationale": "Directory traversal probes target file-reading parameters (download, include, template, log viewer). Normal application links do not need ../ inside a query value; applications that resolve relative paths server-side from a query parameter are exactly the risky design this rule flags.",
+      "compatibility_notes": "Applications that legitimately pass a relative filesystem path in a query parameter (rare; usually an internal tool) will be blocked. Exclude this single rule for that location rather than disabling the firewall.",
+      "false_positive_scenarios": [
+        "Internal file-manager tools passing relative paths in GET",
+        "Markdown/preview tools loading ../includes/... from a parameter"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG002",
+      "references": [
+        "https://owasp.org/www-community/attacks/Path_Traversal"
+      ],
+      "positive_examples": [
+        "file=../wp-config.php",
+        "page=%2e%2e%2f%2e%2e%2fetc%2fpasswd",
+        "view=%252e%252e%252fsecret"
+      ],
+      "negative_examples": [
+        "url=https%3A%2F%2Fexample.com%2Fa%2Fb",
+        "dir=images%2F2026",
+        "q=version%202.0..2"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-003",
+      "name": "UNION SELECT in query string",
+      "category": "sql-injection",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "union(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+(?:all(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+)?select(?:[^a-zA-Z0-9_]|$)",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "UNION [ALL] SELECT keyword sequence with whitespace or whitespace-encoded separators.",
+      "rationale": "UNION-based SQL injection is the most common automated SQLi probe. The trailing-boundary requirement avoids matching the English phrase 'union selection'.",
+      "compatibility_notes": "Site search for the literal phrase 'union select' will be blocked; exclude NG-003 only on the search endpoint if that is a real use case (see docs/en/wordpress.md).",
+      "false_positive_scenarios": [
+        "Full-text search for the phrase 'union select'"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG003",
+      "references": [
+        "https://owasp.org/www-community/attacks/SQL_Injection"
+      ],
+      "positive_examples": [
+        "id=1%20UNION%20SELECT%20password%20FROM%20users",
+        "q=x+union+all+select+1,2,3"
+      ],
+      "negative_examples": [
+        "q=union+selection+committee",
+        "q=trade+union+news",
+        "sort=select+name"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-004",
+      "name": "SQL time-based delay functions in query string",
+      "category": "sql-injection",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:benchmark|sleep|pg_sleep)\\s*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])waitfor(?:\\s|%20|\\+|%09)+delay(?![A-Za-z0-9_]))",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "BENCHMARK(, SLEEP(, pg_sleep( or WAITFOR DELAY in the query string.",
+      "rationale": "These functions exist in URLs almost exclusively as blind/time-based SQLi probes. A function-call parenthesis (or WAITFOR DELAY phrasing) is required, so the bare English words do not match.",
+      "compatibility_notes": "Documentation sites that let visitors search 'sleep(' snippets may need a location-scoped exclusion.",
+      "false_positive_scenarios": [
+        "Code-snippet search containing 'sleep('"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG004",
+      "references": [
+        "https://owasp.org/www-community/attacks/SQL_Injection"
+      ],
+      "positive_examples": [
+        "id=1%20AND%20BENCHMARK(5000000,Md5(1))",
+        "id=1;waitfor%20delay%20'0:0:5'"
+      ],
+      "negative_examples": [
+        "q=benchmark+results+2026",
+        "topic=sleep+training",
+        "q=wait+for+delayed+flight"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-005",
+      "name": "SQL schema and file-exfiltration references in query string",
+      "category": "sql-injection",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:information_schema|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])load_file\\s*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])into(?:\\s|%20|\\+|%09)+(?:outfile|dumpfile)(?![A-Za-z0-9_]))",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "information_schema, LOAD_FILE( or INTO OUTFILE/DUMPFILE in the query string.",
+      "rationale": "information_schema probing and LOAD_FILE/INTO OUTFILE exfiltration are unambiguous attack vocabulary in a URL; legitimate application traffic does not carry them.",
+      "compatibility_notes": "MySQL admin UIs that pass these terms in GET (e.g. phpMyAdmin exports) can be excluded per location. Developer documentation search is the other known collision.",
+      "false_positive_scenarios": [
+        "phpMyAdmin-style GET exports",
+        "Database documentation search for 'information_schema'"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG005",
+      "references": [
+        "https://owasp.org/www-community/attacks/SQL_Injection"
+      ],
+      "positive_examples": [
+        "id=1%20UNION%20SELECT%20x%20FROM%20information_schema.tables",
+        "q=1%20INTO%20OUTFILE%20'/tmp/x'"
+      ],
+      "negative_examples": [
+        "q=information+about+schemas",
+        "action=load+file+upload"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-006",
+      "name": "Boolean tautology injection in query string",
+      "category": "sql-injection",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?![A-Za-z0-9_])(?:\\s|\\+|%20|%09)+(?:\\d+(?:\\s|%20|\\+)*=(?:\\s|%20|\\+)*\\d+|(?:'[^']*'?|%27[^%]*%27?)(?:\\s|%20|\\+)*=(?:\\s|%20|\\+)*(?:'[^']*'?|%27[^%]*%27?))",
+      "severity": "high",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "OR/AND followed by a numeric or quoted-string equality tautology such as OR 1=1 or AND 'a'='a'.",
+      "rationale": "Classic authentication-bypass/SQLi payload shape. Requiring the equality structure keeps ordinary prose ('rock and roll', 'this or that') untouched.",
+      "compatibility_notes": "Searches that literally contain 'or 1=1' are vanishingly rare outside security content. Security blogs about SQLi may need a scoped exclusion for their search endpoint.",
+      "false_positive_scenarios": [
+        "Security-article search for the literal example payload"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG006",
+      "references": [
+        "https://owasp.org/www-community/attacks/SQL_Injection"
+      ],
+      "positive_examples": [
+        "user=admin'%20OR%20'1'='1",
+        "id=5%20AND%201=%201"
+      ],
+      "negative_examples": [
+        "q=fish%20and%20chips",
+        "q=this%20or%20that",
+        "filter=score%3D1"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-007",
+      "name": "Script tag in query string",
+      "category": "xss",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:<|%3c)\\s*script(?=[\\s>/%])",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "Literal or percent-encoded '<script' opening in the query string.",
+      "rationale": "Reflected-XSS probes carry the tag in the URL. The lookahead requires a tag boundary so 'description'/'subscription' do not match.",
+      "compatibility_notes": "Applications that accept HTML in GET (rare and dangerous by design) will be blocked. Comment systems submit via POST, which this edition does not inspect.",
+      "false_positive_scenarios": [
+        "Apps accepting raw HTML via GET parameters"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG007",
+      "references": [
+        "https://owasp.org/www-community/attacks/xss/"
+      ],
+      "positive_examples": [
+        "q=%3Cscript%3Ealert(1)%3C/script%3E",
+        "name=<script src=x>"
+      ],
+      "negative_examples": [
+        "q=description+of+subscription+plans",
+        "topic=javascript+vs+scripting"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-008",
+      "name": "javascript: scheme in query string",
+      "category": "xss",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "javascript(?:\\s|%20)*(?::|%3a)",
+      "severity": "medium",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "javascript: URL scheme (plain or encoded colon) in the query string.",
+      "rationale": "javascript: URLs in redirect/return parameters are an XSS/open-redirect probe shape. Normal links encode such values and do not carry the scheme in a query parameter.",
+      "compatibility_notes": "Documentation search for 'javascript:' may collide; scope an exclusion to the search endpoint.",
+      "false_positive_scenarios": [
+        "Search for the literal text 'javascript:'"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG008",
+      "references": [
+        "https://owasp.org/www-community/attacks/xss/"
+      ],
+      "positive_examples": [
+        "return=javascript:alert(1)",
+        "next=javascript%3aalert(1)"
+      ],
+      "negative_examples": [
+        "q=learn+javascript+basics",
+        "tag=ecmascript"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-009",
+      "name": "HTML event-handler injection in query string",
+      "category": "xss",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+\\s*=",
+      "severity": "high",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "An HTML tag opener followed within 120 chars by an on* event-handler attribute assignment.",
+      "rationale": "SVG/img XSS payloads use onload/onerror handlers. Anchoring to a preceding '<' keeps ordinary 'on=...' parameters (e.g. ?on=1) safe.",
+      "compatibility_notes": "HTML-preview/playground tools accepting markup via GET will collide; exclude per location.",
+      "false_positive_scenarios": [
+        "Online HTML editors accepting code in GET"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG009",
+      "references": [
+        "https://owasp.org/www-community/attacks/xss/"
+      ],
+      "positive_examples": [
+        "x=%3Cimg%20src=x%20onerror=alert(1)%3E",
+        "x=<svg onload=alert(1)>"
+      ],
+      "negative_examples": [
+        "switch=on&level=3",
+        "q=button+on+click+events"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-010",
+      "name": "Superglobal access probe in query string",
+      "category": "code-injection",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:\\$_(?:GET|POST|REQUEST|SERVER|FILES|COOKIE|ENV|SESSION)(?:\\b|\\[|%5b|=)|(?:^|&)(?:globals)(?:=|\\[|%5b))",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "$_GET/$_POST/$_SERVER/... access syntax or a bare globals= override attempt in the query string.",
+      "rationale": "Probing for register_globals-style variable overwrite and PHP superglobal manipulation. Legitimate URLs never contain the literal '$_' superglobal syntax.",
+      "compatibility_notes": "PHP documentation/playground sites discussing superglobals in GET search may need a scoped exclusion.",
+      "false_positive_scenarios": [
+        "PHP tutorial search for '$_GET'"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG010",
+      "references": [
+        "https://www.php.net/manual/en/language.variables.superglobals.php"
+      ],
+      "positive_examples": [
+        "x=$_GET[cmd]",
+        "globals=1&x=2"
+      ],
+      "negative_examples": [
+        "q=global+variables+in+php",
+        "price=$5&cur=USD"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-011",
+      "name": "Server code-execution function call in query string",
+      "category": "code-injection",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:eval|assert|base64_decode|shell_exec|passthru|proc_open|popen|system|exec|create_function)\\s*(?:\\(|%28)",
+      "severity": "high",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "A server-side code-execution function name immediately followed by '(' (or %28) in the query string.",
+      "rationale": "Remote-code-execution probes invoke eval()/shell_exec()/system() etc. directly in the URL. Requiring the call parenthesis avoids matching the bare English words.",
+      "compatibility_notes": "Code-viewer, API-docs and security-research sites showing 'eval(' in GET search will collide; scope the exclusion to that endpoint.",
+      "false_positive_scenarios": [
+        "Search snippets containing 'eval(' or 'system('"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG011",
+      "references": [
+        "https://owasp.org/www-community/attacks/Code_Injection"
+      ],
+      "positive_examples": [
+        "cmd=eval($_GET[x])",
+        "a=shell_exec%28id%29"
+      ],
+      "negative_examples": [
+        "q=system+design+interview",
+        "topic=executive+summary",
+        "q=assert+your+rights"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-012",
+      "name": "PHP filter / expect stream-wrapper probe in query string",
+      "category": "file-inclusion",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:php(?:\\s|%20)*(?::|%3a)(?:/|%2f|%5c)+filter\\b|expect(?:\\s|%20)*(?::|%3a)(?:/|%2f|%5c)+)",
+      "severity": "high",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "php://filter or expect:// stream-wrapper syntax in the query string.",
+      "rationale": "php://filter/convert.base64-encode is the standard LFI source-disclosure payload; expect:// is a command-execution wrapper. Normal URLs do not contain php:// or expect:// schemes.",
+      "compatibility_notes": "Apps passing a php:// URL in a parameter are by-definition invoking the wrapper; there is no legitimate external use case on a public endpoint.",
+      "false_positive_scenarios": [],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG012",
+      "references": [
+        "https://www.php.net/manual/en/wrappers.php"
+      ],
+      "positive_examples": [
+        "file=php://filter/convert.base64-encode/resource=config",
+        "x=expect://id"
+      ],
+      "negative_examples": [
+        "q=php+tutorial",
+        "compiler=expectation"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-013",
+      "name": "Sensitive system files referenced in query string",
+      "category": "file-disclosure",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:etc(?:/|%2f)(?:passwd|shadow|hosts)|boot\\.ini|win\\.ini|wp-config\\.php|\\.env(?=$|[=&]))",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "etc/passwd-style paths, boot.ini/win.ini, wp-config.php or a bare .env reference in the query string.",
+      "rationale": "File-read probes name their target in the parameter. These specific filenames have no legitimate reason to appear in a public query string.",
+      "compatibility_notes": "Security tooling documentation searching these strings in GET may need a scoped exclusion.",
+      "false_positive_scenarios": [
+        "Security-article search naming wp-config.php"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG013",
+      "references": [
+        "https://owasp.org/www-community/attacks/Path_Traversal"
+      ],
+      "positive_examples": [
+        "f=etc/passwd",
+        "x=..%2f..%2fwp-config.php",
+        "a=1&.env=2"
+      ],
+      "negative_examples": [
+        "q=environment+variables",
+        "page=win%27s+ini+settings"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-014",
+      "name": "Overlong UTF-8 / legacy %u encoding in query string",
+      "category": "encoding-anomaly",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:%c0%af|%c0%ae|%u[0-9a-f]{4})",
+      "severity": "medium",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "Overlong UTF-8 encodings of '/' or '.' (%c0%af, %c0%ae) and legacy %uXXXX encoding in the query string.",
+      "rationale": "These are filter-evasion spellings for '/' and '.' used against older IIS/ASP stacks and naive traversal filters. Modern browsers/clients never emit %u encoding.",
+      "compatibility_notes": "Very old internal applications emitting %uXXXX must exclude this rule.",
+      "false_positive_scenarios": [
+        "Ancient clients using %u encoding (pre-2005 era tools)"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG014",
+      "references": [
+        "https://owasp.org/www-community/attacks/Path_Traversal"
+      ],
+      "positive_examples": [
+        "f=..%c0%afetc%c0%afpasswd",
+        "x=%u002e%u002e/secret"
+      ],
+      "negative_examples": [
+        "q=caf%C3%A9+menu",
+        "id=%41%42%43"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-015",
+      "name": "Oversized query string",
+      "category": "malformed-request",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "^.{8192,}",
+      "severity": "medium",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "Query string of 8192 characters or more.",
+      "rationale": "Abnormally long query strings are used for filter exhaustion, log flooding and buffer probing. 8192 is far above legitimate GET usage (OAuth/JWT-bearing URLs are typically < 4 KB). Note: Apache's LimitRequestLine (default 8190) may reject such requests with 414 before this rule runs; the rule still protects servers that raise that limit.",
+      "compatibility_notes": "Endpoints receiving signed URLs, SAML assertions or long tokens in GET above 8 KB need an exclusion — prefer moving such payloads to POST.",
+      "false_positive_scenarios": [
+        "Very large signed URLs / SAML GET bindings"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG015",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/core.html#limitrequestline"
+      ],
+      "positive_examples": [
+        "q=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "negative_examples": [
+        "q=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-016",
+      "name": "Traversal spelling in raw request line",
+      "category": "path-traversal",
+      "module": "core",
+      "target": "THE_REQUEST",
+      "pattern": "(?:\\.\\.(?:/|\\x5c)|%252e%252e(?:%252f|/)|%c0%ae%c0%ae%c0%af)",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "Literal ../ or ..\\, double-encoded traversal, or overlong UTF-8 dot segment in the raw request line (THE_REQUEST).",
+      "rationale": "Single-encoded traversal (%2e%2e%2f) is normalized (and on Apache 2.4.72 rejected with 404) by core before per-directory rewrite runs — verified empirically — so it cannot be matched there and does not need to be. What reliably reaches the rewrite phase is: literal ../ spellings (which some downstream handlers do not normalize), double-encoded spellings (%252e%252e%252f, a double-decode trap for downstream layers), and overlong UTF-8. THE_REQUEST is the vantage point that preserves all three.",
+      "compatibility_notes": "THE_REQUEST also contains the query string, so a traversal spelling inside a query value matches here as well as NG-002; both rules describe the same probe from two vantage points. Legitimate routes containing a literal '..' path segment are nonexistent in practice (clients and Apache normalize them).",
+      "false_positive_scenarios": [],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG016",
+      "references": [
+        "https://owasp.org/www-community/attacks/Path_Traversal"
+      ],
+      "positive_examples": [
+        "/static/../config.php",
+        "/x/%252e%252e%252fsecret",
+        "/%c0%ae%c0%ae%c0%afetc/passwd"
+      ],
+      "negative_examples": [
+        "/static/report..final.pdf",
+        "/docs/section..2/intro",
+        "/a/b"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-017",
+      "name": "Encoded angle brackets in request line",
+      "category": "malformed-request",
+      "module": "core",
+      "target": "THE_REQUEST",
+      "pattern": "(?:%3c|%3e)",
+      "severity": "medium",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "Percent-encoded '<' or '>' in the raw request line (URI path). Verified per-side: both %3C-only and %3E-only spellings are covered.",
+      "rationale": "Encoded angle brackets in a path are markup probes; legitimate hosted filenames containing '<' or '>' are effectively nonexistent. Target is THE_REQUEST (raw request line), not REQUEST_URI: on Apache 2.4.68/2.4.72, REQUEST_URI normalization decodes %3E before per-directory rewrite conditions run, so a %3E-only path (/x/%3E) escapes a REQUEST_URI rule (404) while %3C still matches — independently verified with focused probes. THE_REQUEST preserves both spellings. Raw backslash is covered separately by NG-029 for the same normalization reason.",
+      "compatibility_notes": "THE_REQUEST includes the query string, so an encoded angle bracket anywhere in the request line matches (a search for the literal '<' character in GET will be blocked — scope-exclude NG-017 on that endpoint if that is a real use case). Applications echoing user text in path segments must percent-encode at the application layer (browsers already do).",
+      "false_positive_scenarios": [],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG017",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html"
+      ],
+      "positive_examples": [
+        "/x/%3C",
+        "/x/%3E",
+        "/search/%3Cscript%3E"
+      ],
+      "negative_examples": [
+        "/files/caf%C3%A9-menu.pdf",
+        "/team/jos%C3%A9"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-018",
+      "name": "Environment file access in request URI",
+      "category": "sensitive-file",
+      "module": "core",
+      "target": "REQUEST_URI",
+      "pattern": "(?:^|/)\\.env(?!\\.(?:example|sample|template))(?:\\.[\\w-]+)?(?:/|\\?|$)",
+      "severity": "critical",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "Direct request for a .env file (any suffix variant such as .env.local), excluding documented template files (.env.example/.sample/.template).",
+      "rationale": ".env files hold database credentials and application secrets; direct web access is a top real-world disclosure vector. Example/template files are intentionally public documentation and are carved out.",
+      "compatibility_notes": "None expected. If your deployment model serves .env via URL (it should not), fix the deployment.",
+      "false_positive_scenarios": [],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG018",
+      "references": [
+        "https://owasp.org/www-project-top-ten/"
+      ],
+      "positive_examples": [
+        "/.env",
+        "/app/.env.local",
+        "/.env?x=1"
+      ],
+      "negative_examples": [
+        "/.env.example",
+        "/blog/environment-setup",
+        "/docs/.envrc-guide"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-019",
+      "name": "Version-control metadata access in request URI",
+      "category": "sensitive-file",
+      "module": "core",
+      "target": "REQUEST_URI",
+      "pattern": "(?:^|/)\\.(?:git|svn|hg)(?:/|\\?|$)",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "Direct request into .git/, .svn/ or .hg/ directories.",
+      "rationale": "Exposed VCS metadata allows full source/history reconstruction. Serving a repository over dumb HTTP from the web root is the only legitimate pattern and is incompatible with shared-hosting deployment.",
+      "compatibility_notes": "Git-over-HTTP servers rooted at the repository must exclude this rule or, better, narrow the DocumentRoot.",
+      "false_positive_scenarios": [
+        "Deliberate dumb-HTTP git servers (not shared hosting)"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG019",
+      "references": [
+        "https://owasp.org/www-community/attacks/Path_Traversal"
+      ],
+      "positive_examples": [
+        "/.git/config",
+        "/repo/.svn/entries"
+      ],
+      "negative_examples": [
+        "/.gitignore",
+        "/blog/git-workflows",
+        "/assets/github.svg"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-020",
+      "name": "Apache configuration file access in request URI",
+      "category": "sensitive-file",
+      "module": "core",
+      "target": "REQUEST_URI",
+      "pattern": "(?:^|/)\\.ht(?:access|passwd)(?:/|\\?|$)",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "Direct request for .htaccess or .htpasswd (defense in depth; Apache's default FilesMatch already denies these).",
+      "rationale": "Protects servers whose main config has been customized to allow .ht* files, and misconfigured non-Apache-compatible stacks. Cheap, unambiguous rule.",
+      "compatibility_notes": "None.",
+      "false_positive_scenarios": [],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG020",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/core.html#filesmatch"
+      ],
+      "positive_examples": [
+        "/.htaccess",
+        "/sub/.htpasswd?x=1"
+      ],
+      "negative_examples": [
+        "/docs/htaccess-guide",
+        "/assets/htaccess.png"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-021",
+      "name": "Database dump and backup file access in request URI",
+      "category": "sensitive-file",
+      "module": "core",
+      "target": "REQUEST_URI",
+      "pattern": "(?:\\.(?:sql|bak|old|orig)(?:\\.[\\w]+)?(?:/|\\?|$)|[^/]*(?:backup|dump|database)[^/]*\\.(?:zip|tar|tgz|7z|rar|gz)(?:/|\\?|$))",
+      "severity": "high",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": ".sql/.bak/.old/.orig files (with optional extra extension) and backup/dump/database-named archives.",
+      "rationale": "Database dumps and editor backups left in the web root are a leading disclosure class. Generic .zip downloads are NOT blocked — only archive names indicating backup/dump/database contents, plus unmistakable dump/backup suffixes.",
+      "compatibility_notes": "Sites that intentionally publish a downloadable 'database-backup.zip' product file need a scoped exclusion. Company sites with pages named backup-* are unaffected (extension + archive-name both required where applicable).",
+      "false_positive_scenarios": [
+        "Intentionally public backup-product downloads"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG021",
+      "references": [
+        "https://owasp.org/www-project-top-ten/"
+      ],
+      "positive_examples": [
+        "/backup.sql",
+        "/db/dump.zip",
+        "/backup.tar.gz",
+        "/config.php.bak"
+      ],
+      "negative_examples": [
+        "/downloads/release-1.2.zip",
+        "/blog/backup-strategy-tips",
+        "/docs/database-guide.pdf"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-022",
+      "name": "Server configuration file access in request URI",
+      "category": "sensitive-file",
+      "module": "core",
+      "target": "REQUEST_URI",
+      "pattern": "(?:\\.(?:ini|inc|cfg|conf)(?:/|\\?|$)|(?:^|/)wp-config\\.php(?:\\.[\\w]+)?(?:/|\\?|$))",
+      "severity": "high",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": ".ini/.inc/.cfg/.conf files and wp-config.php (including suffixed backup variants) requested directly.",
+      "rationale": "Configuration files must never be served as documents. wp-config.php executes and returns blank when requested normally, so direct hits are probes or backup-variant disclosure attempts (.php.bak etc., in scope via the optional suffix group). YAML/TOML are deliberately excluded: public API specs (openapi.yaml) are legitimate.",
+      "compatibility_notes": "Sites serving a genuine public .conf download (e.g. VPN client configs) should scope an exclusion to that path. CMS backup plugins storing wp-config backups in the web root are fixed by moving them out of the web root, not by excluding this rule.",
+      "false_positive_scenarios": [
+        "Intentionally public .conf downloads"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG022",
+      "references": [
+        "https://owasp.org/www-project-top-ten/"
+      ],
+      "positive_examples": [
+        "/php.ini",
+        "/includes/config.inc",
+        "/wp-config.php.bak"
+      ],
+      "negative_examples": [
+        "/api/openapi.yaml",
+        "/docs/configuration",
+        "/wp-config-notes.txt"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-023",
+      "name": "phpinfo probe in request URI",
+      "category": "information-disclosure",
+      "module": "core",
+      "target": "REQUEST_URI",
+      "pattern": "(?:^|/)phpinfo\\.(?:php|phtml|php5)(?:/|\\?|$)",
+      "severity": "medium",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "Direct request for a phpinfo() script by conventional filenames.",
+      "rationale": "phpinfo output discloses server paths, modules and environment — a standard reconnaissance target. Legitimate debugging is done from the server, not the public web root.",
+      "compatibility_notes": "Developers temporarily using a public phpinfo page should remove it after debugging rather than excluding the rule.",
+      "false_positive_scenarios": [],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG023",
+      "references": [
+        "https://www.php.net/manual/en/function.phpinfo.php"
+      ],
+      "positive_examples": [
+        "/phpinfo.php",
+        "/tools/phpinfo.php?x=1"
+      ],
+      "negative_examples": [
+        "/blog/phpinfo-function-guide",
+        "/docs/php-info.pdf"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-024",
+      "name": "Oversized request URI",
+      "category": "malformed-request",
+      "module": "core",
+      "target": "REQUEST_URI",
+      "pattern": "^.{8192,}",
+      "severity": "medium",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "Full request URI (path + query) of 8192 characters or more.",
+      "rationale": "Same exhaustion rationale as NG-015, covering path-based payloads. Subject to the same LimitRequestLine interaction documented there.",
+      "compatibility_notes": "See NG-015. Prefer POST for large payloads.",
+      "false_positive_scenarios": [
+        "Very large signed URLs"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG024",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/core.html#limitrequestline"
+      ],
+      "positive_examples": [
+        "/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      ],
+      "negative_examples": [
+        "/index.html",
+        "/wp-admin/admin-ajax.php?action=heartbeat"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-025",
+      "name": "Null byte or CRLF sequence in cookie header",
+      "category": "header-inspection",
+      "module": "core",
+      "target": "HTTP_COOKIE",
+      "pattern": "(?:%00|%0d%0a|%0a%0d)",
+      "severity": "medium",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "Encoded NUL or CRLF pair inside the Cookie header value.",
+      "rationale": "Cookie values are token-like; encoded NUL/CRLF sequences are header-injection probes. Narrowly scoped to the CRLF pair/NUL to avoid the false positives that broader cookie character classes caused in predecessor firewalls (8G removed %3C/%3E from its cookie rule in v1.5 for this reason).",
+      "compatibility_notes": "Cookies legitimately containing the literal text '%0d%0a' as data are rare; value-encoding at the application is the correct fix.",
+      "false_positive_scenarios": [
+        "Apps storing arbitrary user text in cookies without encoding (app bug)"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG025",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html"
+      ],
+      "positive_examples": [
+        "session=abc%00def",
+        "prefs=x%0d%0aInjected:1"
+      ],
+      "negative_examples": [
+        "session=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-026",
+      "name": "TRACK request method",
+      "category": "method-restriction",
+      "module": "core",
+      "target": "REQUEST_METHOD",
+      "pattern": "^TRACK$",
+      "severity": "medium",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "HTTP TRACK method directed at an origin server. (TRACE and CONNECT are deliberately absent — see rationale.)",
+      "rationale": "TRACK is the legacy XST header-echo method variant; legitimate APIs use GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS/WebDAV, which are untouched. TRACE is not listed because Apache 2.4 core answers TRACE itself before per-directory .htaccess rewrite runs (verified on 2.4.72: a TRACE RewriteCond never fires) — TRACE must be handled at server level with 'TraceEnable off' (see docs/en/advanced.md). CONNECT is likewise not matched by this rule: Apache core rejects authority-form CONNECT requests with 400 before rewrite reaches .htaccess (verified on 2.4.72), so claiming the rule blocks CONNECT on Apache would be untested — core behavior is documented in limitations.md instead.",
+      "compatibility_notes": "Sites that intentionally operate as forward proxies must not run NaaB Gate Core (separate from this rule). For TRACE diagnostics use a dedicated endpoint; do not expect any .htaccess rule to answer TRACE on Apache.",
+      "false_positive_scenarios": [],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG026",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html"
+      ],
+      "positive_examples": [
+        "TRACK"
+      ],
+      "negative_examples": [
+        "GET",
+        "POST",
+        "PUT",
+        "DELETE",
+        "PATCH",
+        "OPTIONS",
+        "TRACE",
+        "CONNECT"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-027",
+      "name": "Injection signatures in request URI path",
+      "category": "injection-signature",
+      "module": "core",
+      "target": "REQUEST_URI",
+      "pattern": "(?:union(?:\\s|\\+|%20)+(?:all(?:\\s|\\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+\\s*=|(?:<|%3c)\\s*script(?=[\\s>/%]))",
+      "severity": "high",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "UNION SELECT, event-handler injection or script-tag payloads embedded in the URI path segment (matched against the per-directory rewrite path, which excludes the query string).",
+      "rationale": "REST/path-info applications place user input in path segments; reflected probes there deserve the same signatures as query strings. Implemented as a RewriteRule pattern (matched against the local path WITHOUT the query string) rather than a REQUEST_URI condition, so that per-rule exclusions stay meaningful: excluding NG-003 disables the query-string instance without silently leaving this path instance, and vice versa.",
+      "compatibility_notes": "Blog/search slugs containing the literal phrases would collide; they are vanishingly rare as slugs. Shorten slugs or scope an exclusion.",
+      "false_positive_scenarios": [
+        "Slugs literally containing 'union select' script text"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG027",
+      "references": [
+        "https://owasp.org/www-community/attacks/SQL_Injection"
+      ],
+      "positive_examples": [
+        "/item/1%20union%20select%201",
+        "/page/%3Csvg%20onload=x%3E"
+      ],
+      "negative_examples": [
+        "/blog/union-selection-news",
+        "/products/javascript-design-patterns"
+      ],
+      "last_reviewed": "2026-12-18",
+      "apache_match": "rule_pattern"
+    },
+    {
+      "id": "NG-028",
+      "name": "System binary or passwd path in request URI",
+      "category": "sensitive-file",
+      "module": "core",
+      "target": "REQUEST_URI",
+      "pattern": "(?:(?:^|/)(?:bin|sbin)/(?:bash|sh|cmd|powershell|perl|python)(?:/|\\?|$)|(?:^|/)etc/(?:passwd|shadow)(?:/|\\?|$))",
+      "severity": "high",
+      "confidence": "high",
+      "default_enabled": true,
+      "description": "/bin/bash-style program paths and /etc/passwd or /etc/shadow in the request URI.",
+      "rationale": "SSI/LFI probe vocabulary that has no legitimate meaning in a web path. Anchored to path segments so application routes like /bin/... product names under other programs are unaffected unless they name an interpreter binary.",
+      "compatibility_notes": "A documentation site with a URL literally /bin/bash/... (Unix tutorial) would collide; scope an exclusion to the docs tree or rename the slug.",
+      "false_positive_scenarios": [
+        "Tutorial paths literally named /bin/bash/..."
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG028",
+      "references": [
+        "https://owasp.org/www-community/attacks/Path_Traversal"
+      ],
+      "positive_examples": [
+        "/bin/bash",
+        "/bin/cmd",
+        "/etc/shadow"
+      ],
+      "negative_examples": [
+        "/binoculars-guide",
+        "/products/shampoo-bar",
+        "/etcetera"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-029",
+      "name": "Raw backslash in request line",
+      "category": "malformed-request",
+      "module": "core",
+      "target": "THE_REQUEST",
+      "pattern": "\\x5c",
+      "severity": "medium",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "A raw backslash character anywhere in the raw request line (method, URI, query).",
+      "rationale": "Backslash is a Windows path separator and a classic traversal spelling (..\\). Apache normalizes it away in REQUEST_URI on Windows builds (verified 2.4.72), so the raw request line is the reliable vantage point. Legitimate URLs never contain a raw backslash; browsers percent-encode or drop it. The pattern is written as \\x5c because a bare backslash pattern is mangled by Apache config tokenization (verified: '\\\\' in the file does not match, '\\x5c' does).",
+      "compatibility_notes": "APIs using backslash-separated pseudo-paths in query values (non-standard) need a scoped exclusion.",
+      "false_positive_scenarios": [
+        "Windows-path values passed raw in query parameters (app should encode them)"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG029",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html"
+      ],
+      "positive_examples": [
+        "/files/a\\b.txt",
+        "/?f=..\\secret"
+      ],
+      "negative_examples": [
+        "/files/report-final.pdf",
+        "/?q=hello%20world"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-101",
+      "name": "Vulnerability-scanner user-agent signatures (OPTIONAL)",
+      "category": "optional-bot",
+      "module": "bots",
+      "target": "HTTP_USER_AGENT",
+      "pattern": "(?:sqlmap|nikto|dirbuster|w3af|masscan|zgrab|nuclei|openvas|nessus|hydra|havij|whatweb)",
+      "severity": "low",
+      "confidence": "medium",
+      "default_enabled": false,
+      "description": "OPTIONAL module: User-Agent contains a known vulnerability-scanner signature. Ships only in the optional bots file; the core distribution never includes it.",
+      "rationale": "Noise reduction against automated scanners. User-Agent is client-controlled and trivially spoofed, so this is a friction measure, not a security boundary; it must never substitute for the core rules.",
+      "compatibility_notes": "The site owner's own authorized scanner runs will be blocked while this module is enabled — expect to disable it during scheduled scans. curl, browsers, search-engine crawlers and generic HTTP clients are deliberately NOT matched.",
+      "false_positive_scenarios": [
+        "Owner's authorized vulnerability scans"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG101",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html"
+      ],
+      "positive_examples": [
+        "sqlmap/1.8#stable",
+        "Mozilla/5.0 Nikto/2.5.0"
+      ],
+      "negative_examples": [
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+        "curl/8.5.0",
+        "python-requests/2.31"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-102",
+      "name": "Null byte or CRLF sequence in user-agent (OPTIONAL)",
+      "category": "optional-bot",
+      "module": "bots",
+      "target": "HTTP_USER_AGENT",
+      "pattern": "(?:%00|%0d%0a|%0a%0d)",
+      "severity": "low",
+      "confidence": "medium",
+      "default_enabled": false,
+      "description": "OPTIONAL module: encoded NUL/CRLF inside the User-Agent header.",
+      "rationale": "Header-injection probes sometimes smuggle CRLF through the User-Agent. Empty User-Agent is deliberately NOT blocked here: health checks, feed readers and monitors legitimately send none (see docs/en/configuration.md for the commented snippet if you want it).",
+      "compatibility_notes": "None expected.",
+      "false_positive_scenarios": [],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG102",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html"
+      ],
+      "positive_examples": [
+        "Agent%00x",
+        "Bot%0d%0aInjected:1"
+      ],
+      "negative_examples": [
+        "Mozilla/5.0 (compatible; Googlebot/2.1)"
+      ],
+      "last_reviewed": "2026-12-18"
+    },
+    {
+      "id": "NG-103",
+      "name": "Injection signatures in referrer (OPTIONAL)",
+      "category": "optional-bot",
+      "module": "bots",
+      "target": "HTTP_REFERER",
+      "pattern": "(?:%00|%0d%0a|(?:<|%3c)\\s*script(?=[\\s>/%])|union(?:\\s|\\+|%20)+(?:all(?:\\s|\\+|%20)+)?select(?:[^a-zA-Z0-9_]|$))",
+      "severity": "low",
+      "confidence": "low",
+      "default_enabled": false,
+      "description": "OPTIONAL module: NUL/CRLF, script tag or UNION SELECT inside the Referer header.",
+      "rationale": "Referer is attacker-controlled and blocking a visitor for a crafted referrer can punish innocent users following a link; hence optional-only and low confidence. Value is limited to log-noise reduction. Spam-referrer wordlists are deliberately NOT shipped (unmaintainable, high FP, see competitive analysis).",
+      "compatibility_notes": "Sites under active referrer-spam campaigns may enable this for noise reduction; monitor 403s in access logs.",
+      "false_positive_scenarios": [
+        "Users following links whose referrer URL contains the signature text"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG103",
+      "references": [
+        "https://httpd.apache.org/docs/2.4/mod/mod_rewrite.html"
+      ],
+      "positive_examples": [
+        "https://example.invalid/?x=%3Cscript%3E",
+        "https://a.example/union%20select%201"
+      ],
+      "negative_examples": [
+        "https://www.google.com/",
+        "https://example.com/blog/union-selection"
+      ],
+      "last_reviewed": "2026-12-18"
+    }
+  ]
+}

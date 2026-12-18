@@ -1,0 +1,35 @@
+NaaB Gate – Lightweight Web Request Firewall
+Copyright (c) 2026 NaaB Tech. All rights reserved.
+
+NaaB Gate is distributed under the terms of the GNU Affero General Public License
+version 3 (see LICENSE). The NaaB Gate name and NaaB Tech branding are trademarks of
+NaaB Tech; the AGPL does not grant trademark rights. If you redistribute a modified
+version, do not present it as NaaB Gate / a NaaB Tech product.
+
+Provenance and third-party material
+-----------------------------------
+NaaB Gate is an independent implementation. Its design was informed by research into
+prior art (see docs/research/competitive-analysis.md for the full, dated analysis with
+per-project verified/claimed/concluded labels):
+
+  - 8G / 7G / 6G Firewall and the nG family (Perishable Press) — researched from the
+    supplied v1.5 archive and upstream pages. Licence: custom attribution licence.
+  - nG-SetEnvIf (t18d) — GPL-3.0. Design reference only.
+  - BBQ Firewall / Block Bad Queries (Perishable Press) — GPLv2+. Design reference only.
+  - Deny All Firewall (Webd Ltd) — GPLv2+. Design reference only.
+  - htpw (drego85) — GPL-3.0. Design reference only.
+  - OWASP ModSecurity and OWASP Core Rule Set — Apache-2.0. Engineering-practice
+    reference only; no compatibility is claimed or implied.
+  - SamWaf — Apache-2.0. Landscape reference only.
+
+No code, rule text, pattern lists, or documentation from the projects above were copied
+into NaaB Gate. Short generic attack-vocabulary literals that any correct signature for
+the same attack class must contain (for example the words "information_schema" or a
+"union ... select" keyword sequence) may inevitably coincide with strings appearing in
+other projects; all patterns, structure, metadata, tests, and prose in this repository
+are original work, written and validated for NaaB Gate (Apache integration results are
+recorded in docs/en/performance.md and the test suites).
+
+The maintainer's personal Gist referenced in the research (whoismh11/htaccess-security)
+states no licence; it was reviewed as a requirements/anti-pattern source only, and no
+text from it was incorporated.

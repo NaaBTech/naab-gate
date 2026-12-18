@@ -1,0 +1,299 @@
+"""Unit tests for the rule registry, generated dist files, and installer.
+
+Run: python -m unittest discover -s tests/unit -v
+Integration against real Apache lives in tests/integration (not run here).
+"""
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests" / "integration"))
+
+import build as build_mod  # noqa: E402
+import install as install_mod  # noqa: E402
+
+
+class RegistryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = build_mod.load_registry()
+
+    def test_registry_validation_passes(self):
+        self.assertEqual(build_mod.validate(self.data), [])
+
+    def test_unique_ids_and_counts(self):
+        rules = self.data["rules"]
+        ids = [r["id"] for r in rules]
+        self.assertEqual(len(ids), len(set(ids)))
+        core = [r for r in rules if r["module"] == "core" and r["default_enabled"]]
+        bots = [r for r in rules if r["module"] == "bots"]
+        self.assertGreaterEqual(len(core), 25)
+        self.assertEqual(len(bots), 3)
+        for r in core:
+            self.assertTrue(r["id"].startswith("NG-0"), r["id"])
+        for r in bots:
+            self.assertTrue(r["id"].startswith("NG-1"), r["id"])
+            self.assertFalse(r["default_enabled"], r["id"])
+
+
+class DistTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = build_mod.load_registry()
+        cls.core_text = (ROOT / "dist" / "apache" / ".htaccess").read_text(encoding="utf-8")
+        cls.bots_text = (ROOT / "dist" / "apache" / "bots.htaccess.optional").read_text(encoding="utf-8")
+
+    def test_build_check_passes(self):
+        proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "build.py"), "--check"],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_core_contains_each_enabled_rule_once(self):
+        for r in self.data["rules"]:
+            if r["module"] == "core" and r["default_enabled"]:
+                self.assertEqual(self.core_text.count(f"E=NAAB_GATE_RULE:{r['id']}"), 1, r["id"])
+                self.assertNotIn(f"E=NAAB_GATE_RULE:{r['id']}", self.bots_text, r["id"])
+
+    def test_bots_module_only_in_optional_file(self):
+        for r in self.data["rules"]:
+            if r["module"] == "bots":
+                self.assertIn(f"E=NAAB_GATE_RULE:{r['id']}", self.bots_text)
+                self.assertNotIn(f"E=NAAB_GATE_RULE:{r['id']}", self.core_text)
+
+    def test_markers_and_mechanism_warnings(self):
+        self.assertIn("# BEGIN NAAB GATE", self.core_text)
+        self.assertIn("# END NAAB GATE", self.core_text)
+        self.assertIn("does NOT inspect the request body", self.core_text)
+        self.assertIn("E=NAAB_GATE_DISABLE:1", self.core_text)
+        self.assertNotIn("SetEnv NAAB_GATE", self.core_text)
+
+    def test_hsts_active_directive_is_host_only(self):
+        # Audit rc1 P1 + rc2 P2: shipped default must be host-only; the
+        # includeSubDomains variant may exist only as a commented opt-in.
+        hardening = (ROOT / "dist" / "apache" / "hardening.htaccess.optional").read_text(encoding="utf-8")
+        active = [ln.strip() for ln in hardening.splitlines()
+                  if "Strict-Transport-Security" in ln and not ln.strip().startswith("#")]
+        self.assertEqual(len(active), 1, active)
+        self.assertIn("max-age=63072000", active[0])
+        self.assertNotIn("includeSubDomains", active[0])
+        commented = [ln for ln in hardening.splitlines() if "includeSubDomains" in ln]
+        self.assertTrue(commented, "opt-in variant should be present as a comment")
+        self.assertTrue(all(ln.strip().startswith("#") for ln in commented), commented)
+
+    def test_fixture_coverage_every_core_rule(self):
+        fixtures = json.loads((ROOT / "tests" / "fixtures" / "requests.json").read_text(encoding="utf-8"))
+        blocked_names = " ".join(c["name"] for c in fixtures["core_block"])
+        for r in self.data["rules"]:
+            if r["module"] == "core" and r["default_enabled"]:
+                self.assertIn(r["id"], blocked_names, f"no Apache fixture for {r['id']}")
+
+
+class InstallerTests(unittest.TestCase):
+    def _write(self, directory, content):
+        target = pathlib.Path(directory) / ".htaccess"
+        target.write_text(content, encoding="utf-8")
+        return target
+
+    def test_install_status_remove_roundtrip_preserves_unrelated(self):
+        original = "# BEGIN WordPress\nRewriteEngine On\nRewriteRule .* index.php [L]\n# END WordPress\n"
+        with tempfile.TemporaryDirectory() as td:
+            target = self._write(td, original)
+            plan = install_mod.install(target, apply=False)
+            self.assertIn("DRY RUN", plan)
+            self.assertEqual(target.read_text(encoding="utf-8"), original)  # untouched in dry-run
+
+            install_mod.install(target, apply=True)
+            after = target.read_text(encoding="utf-8")
+            self.assertIn("# BEGIN NAAB GATE", after)
+            self.assertIn(original, after)  # unrelated rules preserved verbatim
+            self.assertEqual(install_mod.status(target)["installed"], True)
+
+            # second install must refuse (no duplicates)
+            with self.assertRaises(install_mod.InstallError):
+                install_mod.install(target, apply=True)
+
+            result = install_mod.remove(target, apply=True)
+            self.assertTrue(result["backup"].exists())
+            restored = target.read_text(encoding="utf-8")
+            self.assertNotIn("NAAB GATE", restored)
+            self.assertEqual(restored, original)  # byte-for-byte round-trip
+
+    def test_malformed_markers_refused(self):
+        # Audit rc1 P1 + rc2: every ambiguous marker structure must refuse
+        # both install and remove, leaving the file byte-identical.
+        core_begin = "# BEGIN NAAB GATE 0.1.0-rc.1 [CORE]\n"
+        hardening_block = ("# BEGIN NAAB GATE HARDENING (optional companion module)\n"
+                           "Options -Indexes\n# END NAAB GATE HARDENING\n")
+        bots_begin = "# BEGIN NAAB GATE 0.1.0-rc.1 [OPTIONAL BOTS MODULE (not included by default)]\n"
+        bots_block = bots_begin + "# END NAAB GATE 0.1.0-rc.1\n"
+        wp_block = ("# BEGIN NAAB GATE WORDPRESS PROFILE (optional compatibility layer)\n"
+                    "# END NAAB GATE WORDPRESS PROFILE\n")
+        cases = {
+            "orphan versioned end": "# END NAAB GATE 0.1.0-rc.1\n",
+            "orphan non-versioned end": "# END NAAB GATE RC1\n",
+            "unterminated begin": core_begin + "RewriteEngine On\n",
+            "begin then hardening end": core_begin + "# END NAAB GATE HARDENING\n",
+            "mismatched versions": core_begin + "# END NAAB GATE 9.9.9\n",
+            "duplicate core blocks": (core_begin + "# END NAAB GATE 0.1.0-rc.1\n") * 2,
+            "duplicate end": core_begin + "# END NAAB GATE 0.1.0-rc.1\n# END NAAB GATE 0.1.0-rc.1\n",
+            "nested begin": core_begin + "# BEGIN NAAB GATE 0.1.0-rc.1 [OPTIONAL BOTS MODULE (not included by default)]\n# END NAAB GATE 0.1.0-rc.1\n",
+            "unknown begin kind": "# BEGIN NAAB GATE WHATEVER\n# END NAAB GATE WHATEVER\n",
+            # FUP-01: duplicate blocks of any managed kind, not just core.
+            "duplicate hardening blocks": hardening_block * 2,
+            "duplicate bots blocks": bots_block * 2,
+            "duplicate wordpress blocks": wp_block * 2,
+            # FUP-02: BEGIN markers are exact grammars; trailing garbage refuses.
+            "hardening suffix garbage": "# BEGIN NAAB GATE HARDENING_EXTRA\n# END NAAB GATE HARDENING\n",
+            "hardening extra token": "# BEGIN NAAB GATE HARDENING (optional companion module) EXTRA\n# END NAAB GATE HARDENING\n",
+            "wordpress suffix garbage": "# BEGIN NAAB GATE WORDPRESS PROFILE_EXTRA\n# END NAAB GATE WORDPRESS PROFILE\n",
+            "bots label missing qualifier": "# BEGIN NAAB GATE 0.1.0-rc.1 [OPTIONAL BOTS MODULE]\n# END NAAB GATE 0.1.0-rc.1\n",
+            "bots label extra token": bots_begin.rstrip("\n") + " EXTRA\n# END NAAB GATE 0.1.0-rc.1\n",
+            "core label extra token": core_begin.rstrip("\n") + " EXTRA\n# END NAAB GATE 0.1.0-rc.1\n",
+            "core malformed version": "# BEGIN NAAB GATE RC1 [CORE]\n# END NAAB GATE RC1\n",
+            # Near-match candidates (final hardening pass): altered spacing,
+            # capitalization, indentation, or attached suffixes must fail
+            # closed instead of being silently ignored.
+            "near-match double-space begin/end": "# BEGIN NAAB  GATE 0.1.0-rc.1 [CORE]\nRewriteEngine On\n# END NAAB  GATE 0.1.0-rc.1\n",
+            "near-match lowercase begin/end": "# begin naab gate 0.1.0-rc.1 [CORE]\nRewriteEngine On\n# end naab gate 0.1.0-rc.1\n",
+            "near-match GATEfoo begin/end": "# BEGIN NAAB GATEfoo 0.1.0-rc.1 [CORE]\nRewriteEngine On\n# END NAAB GATEfoo 0.1.0-rc.1\n",
+            "near-match indented begin/end": "  # BEGIN NAAB GATE 0.1.0-rc.1 [CORE]\nRewriteEngine On\n\t# END NAAB GATE 0.1.0-rc.1\n",
+            "near-match valid begin malformed end": core_begin + "# END NAAB  GATE 0.1.0-rc.1\n",
+            "near-match malformed begin valid end": "# BEGIN NAAB  GATE 0.1.0-rc.1 [CORE]\n# END NAAB GATE 0.1.0-rc.1\n",
+            "near-match tab after GATE": "# BEGIN NAAB GATE\t0.1.0-rc.1 [CORE]\n# END NAAB GATE 0.1.0-rc.1\n",
+            "near-match no space after hash": "#BEGIN NAAB GATE 0.1.0-rc.1 [CORE]\n# END NAAB GATE 0.1.0-rc.1\n",
+            "near-match attached tokens": "# BEGINNAABGATE 0.1.0-rc.1 [CORE]\n# ENDNAABGATE 0.1.0-rc.1\n",
+        }
+        for label, content in cases.items():
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as td:
+                target = self._write(td, content)
+                with self.assertRaises(install_mod.InstallError):
+                    install_mod.install(target, apply=True)
+                with self.assertRaises(install_mod.InstallError):
+                    install_mod.remove(target, apply=True)
+                self.assertEqual(target.read_text(encoding="utf-8"), content)
+                self.assertEqual(list(pathlib.Path(td).glob("*.naabgate-backup-*")), [])
+                st = install_mod.status(target)
+                self.assertIsNotNone(st.get("malformed"))
+                self.assertFalse(st["installed"])
+                self.assertIsNone(st["version"])
+
+    def test_install_remove_roundtrip_byte_exact(self):
+        # FUP-03: removal consumes only the one separator blank line the
+        # installer inserted at the top; original boundary bytes survive.
+        cases = {
+            "lf": b"# Existing config\nRewriteEngine On\n",
+            "lf no trailing newline": b"# Existing config\nRewriteEngine On",
+            "lf leading blank lines": b"\n\n# Existing config\nRewriteEngine On\n",
+            "crlf": b"# Existing config\r\nRewriteEngine On\r\n",
+            "crlf leading blank lines": b"\r\n\r\n# Existing config\r\nRewriteEngine On\r\n",
+            "crlf no trailing newline": b"# Existing config\r\nRewriteEngine On",
+        }
+        for label, content in cases.items():
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as td:
+                target = pathlib.Path(td) / ".htaccess"
+                target.write_bytes(content)
+                install_mod.install(target, apply=True)
+                install_mod.remove(target, apply=True)
+                self.assertEqual(target.read_bytes(), content)
+
+    def test_near_match_markers_refuse_dry_run_and_status(self):
+        # Reproduced near-matches must refuse even a dry-run install, and
+        # status must report malformed (not "not installed").
+        cases = [
+            "# BEGIN NAAB  GATE 0.1.0-rc.1 [CORE]\n# END NAAB  GATE 0.1.0-rc.1\n",
+            "# begin naab gate 0.1.0-rc.1 [CORE]\n# end naab gate 0.1.0-rc.1\n",
+            "# BEGIN NAAB GATEfoo 0.1.0-rc.1 [CORE]\n# END NAAB GATEfoo 0.1.0-rc.1\n",
+        ]
+        for content in cases:
+            with self.subTest(content=content.splitlines()[0]), tempfile.TemporaryDirectory() as td:
+                target = self._write(td, content)
+                with self.assertRaises(install_mod.InstallError):
+                    install_mod.install(target, apply=False)
+                with self.assertRaises(install_mod.InstallError):
+                    install_mod.remove(target, apply=False)
+                self.assertEqual(target.read_text(encoding="utf-8"), content)
+                self.assertEqual(list(pathlib.Path(td).glob("*.naabgate-backup-*")), [])
+                st = install_mod.status(target)
+                self.assertFalse(st["installed"])
+                self.assertIn("near-match", st["malformed"] or "")
+
+    def test_unrelated_comments_are_not_marker_candidates(self):
+        # Ordinary comments must not be treated as managed markers.
+        original = ("# BEGIN WordPress\n"
+                    "# This site is protected by NaaB Gate\n"
+                    "# Begin NAAB\n"
+                    "# END of the WordPress section\n"
+                    "RewriteEngine On\n")
+        with tempfile.TemporaryDirectory() as td:
+            target = self._write(td, original)
+            self.assertIsNone(install_mod.status(target)["malformed"])
+            install_mod.install(target, apply=True)
+            self.assertTrue(install_mod.status(target)["installed"])
+            install_mod.remove(target, apply=True)
+            self.assertEqual(target.read_text(encoding="utf-8"), original)
+
+    def test_optional_blocks_preserved_on_core_remove(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = self._write(td, "# BEGIN WordPress\nRewriteEngine On\n# END WordPress\n")
+            install_mod.install(target, apply=True)
+            hardening = (ROOT / "dist" / "apache" / "hardening.htaccess.optional").read_text(encoding="utf-8")
+            with open(target, "a", encoding="utf-8") as fh:
+                fh.write("\n" + hardening)
+            install_mod.remove(target, apply=True)
+            after = target.read_text(encoding="utf-8")
+            self.assertNotIn("[CORE]", after)
+            self.assertIn("# BEGIN NAAB GATE HARDENING", after)
+            self.assertIn("# END NAAB GATE HARDENING", after)
+
+    def test_bom_refused_fail_closed(self):
+        # Apache itself 500s on BOM-prefixed .htaccess; installer must refuse
+        # without modifying the file or creating a backup (rc2 P1).
+        with tempfile.TemporaryDirectory() as td:
+            target = pathlib.Path(td) / ".htaccess"
+            original = b"\xef\xbb\xbf# BEGIN WordPress\nRewriteEngine On\n# END WordPress\n"
+            target.write_bytes(original)
+            with self.assertRaises(install_mod.InstallError):
+                install_mod.install(target, apply=True)
+            with self.assertRaises(install_mod.InstallError):
+                install_mod.remove(target, apply=True)
+            self.assertEqual(target.read_bytes(), original)
+            self.assertEqual(list(pathlib.Path(td).glob("*.naabgate-backup-*")), [])
+            st = install_mod.status(target)
+            self.assertFalse(st["installed"])
+            self.assertIn("BOM", st["malformed"] or "")
+
+    def test_missing_companion_fails_build(self):
+        # Audit rc1 P2: build/--check must fail closed when a required
+        # companion source is missing (no stale dist artifact accepted).
+        self.assertEqual(build_mod.missing_companions(), [])
+        with tempfile.TemporaryDirectory() as td:
+            fake_root = pathlib.Path(td)
+            self.assertEqual(len(build_mod.missing_companions(fake_root)), 2)
+            dest = fake_root / "repo"
+            shutil.copytree(
+                ROOT, dest,
+                ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+            (dest / "rules" / "apache" / "hardening.htaccess").unlink()
+            proc = subprocess.run(
+                [sys.executable, str(dest / "scripts" / "build.py"), "--check"],
+                capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_crlf_preserved(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = pathlib.Path(td) / ".htaccess"
+            target.write_bytes(b"# WP\r\nRewriteEngine On\r\n")
+            install_mod.install(target, apply=True)
+            raw = target.read_bytes()
+            self.assertIn(b"\r\n", raw)
+            self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+
+
+if __name__ == "__main__":
+    unittest.main()

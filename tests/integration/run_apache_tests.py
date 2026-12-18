@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Integration tests: run real requests against real Apache 2.4 + NaaB Gate.
+
+Usage:
+  python tests/integration/run_apache_tests.py [--binary PATH_TO_HTTPD_OR_APACHE2]
+Without --binary, httpd/apache2 is auto-detected on PATH
+(CI installs apache2; locally on Windows pass the Apache Lounge httpd.exe).
+
+Exit code 0 only if every case passes. Variants exercised:
+  baseline (no .htaccess), core, core+exclusion env, core+global disable,
+  core+bots optional module, core+hardening, core+wordpress profile,
+  POST-body limitation probe.
+"""
+import argparse
+import http.client
+import json
+import pathlib
+import sys
+import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from apache_harness import ApacheInstance, find_binary  # noqa: E402
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+FIXTURES = ROOT / "tests" / "fixtures" / "requests.json"
+DIST = ROOT / "dist" / "apache"
+
+
+def expand(path):
+    return (path.replace("{{LONG_QS_8200}}", "A" * 8200)
+                .replace("{{LONG_URI_8200}}", "A" * 8200)
+                .replace("{{LONG_QS_2000}}", "A" * 2000))
+
+
+class Results:
+    def __init__(self):
+        self.passed = 0
+        self.failed = []
+
+    def check(self, name, ok, detail=""):
+        if ok:
+            self.passed += 1
+            print(f"  PASS {name}")
+        else:
+            self.failed.append((name, detail))
+            print(f"  FAIL {name} :: {detail}")
+
+
+def request(port, case):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    body = case.get("body")
+    headers = dict(case.get("headers", {}))
+    if body is not None:
+        headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        conn.request(case["method"], expand(case["path"]), body=body, headers=headers)
+        resp = conn.getresponse()
+        data = resp.read()
+        return resp.status, resp.getheaders(), data
+    finally:
+        conn.close()
+
+
+def run_cases(inst, cases, expect_block, results, label):
+    print(f"[{label}] {len(cases)} cases")
+    for case in cases:
+        status, _h, _b = request(inst.port, case)
+        want_block = case.get("expect_block", expect_block)
+        if "expect_status" in case:
+            expected = case["expect_status"]
+            expected_list = expected if isinstance(expected, list) else [expected]
+            ok = status in expected_list
+            detail = f"expected status in {expected_list}, got {status}"
+        elif want_block:
+            ok = status == 403
+            detail = f"expected 403, got {status}"
+        else:
+            # Allowed means: not blocked by the firewall AND not a server
+            # failure. A 500/503 is never a successful "allowed" outcome
+            # (audit P2: non-403 alone misclassifies server errors).
+            ok = status != 403 and status < 500
+            detail = f"expected allowed (non-403, non-5xx), got {status}"
+        results.check(f"{label}: {case['name']}", ok, detail)
+
+
+def registry_target_case(rule, example):
+    """Map one registry example string to an HTTP request by rule target."""
+    target = rule["target"]
+    # Registry examples are pattern-target strings and may contain literal
+    # spaces (e.g. `<script src=x>`); a request line cannot. Encode spaces
+    # as %20 — patterns include %20 alternatives wherever a separator matters.
+    example = example.replace(" ", "%20")
+    if target == "QUERY_STRING":
+        return {"method": "GET", "path": "/?" + example}
+    if target in ("REQUEST_URI", "THE_REQUEST"):
+        return {"method": "GET", "path": example}
+    if target == "REQUEST_METHOD":
+        return {"method": example, "path": "/"}
+    if target == "HTTP_COOKIE":
+        return {"method": "GET", "path": "/", "headers": {"Cookie": example}}
+    if target == "HTTP_USER_AGENT":
+        return {"method": "GET", "path": "/", "headers": {"User-Agent": example}}
+    if target == "HTTP_REFERER":
+        return {"method": "GET", "path": "/", "headers": {"Referer": example}}
+    raise ValueError(f"unhandled target {target}")
+
+
+def registry_cases(rules, positives=True, negatives=True):
+    """Per-rule positive/negative examples, as Apache-level cases.
+
+    This closes the gap where registry negatives were only checked with
+    Python's `re` (audit P2): every example now runs against real Apache/PCRE.
+    Positives are additionally run with only their own rule enabled
+    (audit TQ-01) so the block is attributable to that rule, while negatives
+    run against the full ruleset to catch cross-rule false positives.
+    """
+    cases = []
+    for rule in rules:
+        if positives:
+            for i, ex in enumerate(rule["positive_examples"]):
+                case = registry_target_case(rule, ex)
+                case["name"] = f"{rule['id']} registry-positive-{i}"
+                case["expect_block"] = True
+                cases.append(case)
+        if negatives:
+            for i, ex in enumerate(rule["negative_examples"]):
+                case = registry_target_case(rule, ex)
+                case["name"] = f"{rule['id']} registry-negative-{i}"
+                case["expect_block"] = False
+                cases.append(case)
+    return cases
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", default=None, help="path to httpd/apache2 binary")
+    parser.add_argument("--keep-workdir", default=None, help="directory to keep test files in (debugging)")
+    args = parser.parse_args()
+
+    binary = find_binary(args.binary)
+    if not binary or not pathlib.Path(binary).exists():
+        print("No Apache binary found. Install apache2/httpd or pass --binary. "
+              "On Windows, point at the Apache Lounge httpd.exe.", file=sys.stderr)
+        return 2
+
+    fixtures = json.loads(FIXTURES.read_text(encoding="utf-8"))
+    core = (DIST / ".htaccess").read_text(encoding="utf-8")
+    bots = (DIST / "bots.htaccess.optional").read_text(encoding="utf-8")
+    hardening = (DIST / "hardening.htaccess.optional").read_text(encoding="utf-8")
+    wp_profile = (DIST / "wordpress.htaccess.optional").read_text(encoding="utf-8")
+
+    workdir = pathlib.Path(args.keep_workdir) if args.keep_workdir else pathlib.Path(tempfile.mkdtemp(prefix="naabgate-test-"))
+    workdir.mkdir(parents=True, exist_ok=True)
+    inst = ApacheInstance(binary, workdir).prepare()
+    results = Results()
+    print(f"Apache binary: {binary}")
+    print(f"Workdir: {workdir}  port: {inst.port}")
+    try:
+        inst.start()
+        print(f"Server ready: {inst.base_url}")
+
+        # 1. Baseline: no firewall. Attack-shaped URL must pass (proves the
+        #    403s below come from NaaB Gate, not from Apache defaults),
+        #    except .htaccess itself which Apache denies by default.
+        print("[baseline] no .htaccess")
+        inst.set_htaccess("")
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
+        results.check("baseline: UNION SELECT passes without firewall", status != 403, f"got {status}")
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/.htaccess"})
+        print(f"  INFO baseline: /.htaccess without NaaB Gate -> {status} (Apache default FilesMatch may deny it)")
+
+        # 2. Core firewall.
+        inst.set_htaccess(core)
+        run_cases(inst, fixtures["core_block"], True, results, "core/block")
+        run_cases(inst, fixtures["core_allow"], False, results, "core/allow")
+
+        # 3. Per-rule exclusion via E-flag capture (SetEnv does NOT work:
+        #    mod_env applies at fixup, after per-dir rewrite — verified).
+        print("[exclusion] E-flag NAAB_GATE_EXCLUDE_NG003=1 + core")
+        excl = ("<IfModule mod_rewrite.c>\nRewriteEngine On\n"
+                "RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]\n</IfModule>\n")
+        inst.set_htaccess(excl + core)
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
+        results.check("exclusion: NG-003 excluded request passes", status != 403, f"got {status}")
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/?q=%3Cscript%3Ealert(1)"})
+        results.check("exclusion: other rules still block (NG-007)", status == 403, f"got {status}")
+
+        # 3b. Scoped exclusion: NG-003 off only under /search/.
+        print("[exclusion-scoped] NG-003 excluded only under ^/search/")
+        scoped = ("<IfModule mod_rewrite.c>\nRewriteEngine On\n"
+                  "RewriteCond %{REQUEST_URI} ^/search/ [NC]\n"
+                  "RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]\n</IfModule>\n")
+        inst.set_htaccess(scoped + core)
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/search/?id=1%20UNION%20SELECT%201"})
+        results.check("scoped exclusion: passes under /search/", status != 403, f"got {status}")
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/other/?id=1%20UNION%20SELECT%201"})
+        results.check("scoped exclusion: still blocks outside /search/", status == 403, f"got {status}")
+
+        # 4. Global emergency disable (E-flag capture).
+        print("[disable] E-flag NAAB_GATE_DISABLE=1 + core")
+        disable = ("<IfModule mod_rewrite.c>\nRewriteEngine On\n"
+                   "RewriteRule .* - [E=NAAB_GATE_DISABLE:1]\n</IfModule>\n")
+        inst.set_htaccess(disable + core)
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
+        results.check("disable: attack passes with global off-switch", status != 403, f"got {status}")
+
+        # 5. Optional bots module (must NOT be in core by itself).
+        print("[bots] core alone must allow sqlmap UA; core+bots must block it")
+        inst.set_htaccess(core)
+        status, _, _ = request(inst.port, fixtures["bots_block"][0])
+        results.check("bots: sqlmap UA allowed by core alone", status != 403, f"got {status}")
+        inst.set_htaccess(core + "\n" + bots)
+        run_cases(inst, fixtures["bots_block"], True, results, "bots/block")
+        run_cases(inst, fixtures["bots_allow"], False, results, "bots/allow")
+
+        # 6. Hardening module.
+        print("[hardening] core + hardening")
+        inst.set_htaccess(core + "\n" + hardening)
+        run_cases(inst, fixtures["hardening_block"], True, results, "hardening/block")
+        status, headers, _ = request(inst.port, {"method": "GET", "path": "/"})
+        header_map = {k.lower(): v for k, v in headers}
+        results.check("hardening: X-Content-Type-Options header set",
+                      header_map.get("x-content-type-options") == "nosniff",
+                      f"headers={header_map.get('x-content-type-options')!r}")
+        results.check("hardening: X-Frame-Options header set",
+                      header_map.get("x-frame-options") == "SAMEORIGIN",
+                      f"headers={header_map.get('x-frame-options')!r}")
+        hsts = header_map.get("strict-transport-security", "")
+        # Over this plain-HTTP harness the HTTPS expr gate means HSTS is
+        # correctly absent; the host-only default is asserted on the shipped
+        # file content in the unit tests. Live, it must never carry
+        # includeSubDomains by default.
+        results.check("hardening: HSTS never emits includeSubDomains by default",
+                      "includesubdomains" not in hsts.lower(),
+                      f"headers={hsts!r}")
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/.env.example"})
+        results.check("hardening: .env.example stays public", status != 403, f"got {status}")
+
+        # 7. WordPress profile.
+        print("[wordpress] core + wordpress profile")
+        inst.set_htaccess(core + "\n" + wp_profile)
+        run_cases(inst, fixtures["wordpress_block"], True, results, "wordpress/block")
+        run_cases(inst, fixtures["wordpress_allow"], False, results, "wordpress/allow")
+
+        # 7b. Registry corpus against real Apache/PCRE (audit P2 + TQ-01):
+        # every per-rule positive/negative example, target-aware, not just
+        # Python re. Negatives run against the full ruleset (cross-rule FP
+        # detection); positives run with ONLY their own rule rendered
+        # (build.render_block for a single rule) so a 403 is attributable
+        # to that rule rather than an overlapping one.
+        print("[registry] per-rule positive/negative examples vs real Apache")
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import build as build_mod  # noqa: E402
+        registry = json.loads((ROOT / "rules" / "registry" / "rules.json").read_text(encoding="utf-8"))
+        registry_version = registry["registry_version"]
+        core_rules = [r for r in registry["rules"] if r["module"] == "core"]
+        bots_rules = [r for r in registry["rules"] if r["module"] == "bots"]
+        inst.set_htaccess(core)
+        run_cases(inst, registry_cases(core_rules, positives=False), False, results, "registry/core-negatives")
+        for rule in core_rules:
+            inst.set_htaccess(build_mod.render_block([rule], registry_version, optional=False))
+            run_cases(inst, registry_cases([rule], negatives=False), True, results,
+                      f"registry/core-isolated:{rule['id']}")
+        inst.set_htaccess(core + "\n" + bots)
+        run_cases(inst, registry_cases(bots_rules, positives=False), False, results, "registry/bots-negatives")
+        for rule in bots_rules:
+            inst.set_htaccess(build_mod.render_block([rule], registry_version, optional=True))
+            run_cases(inst, registry_cases([rule], negatives=False), True, results,
+                      f"registry/bots-isolated:{rule['id']}")
+
+        # 7c. BOM regression (rc1 P1 + rc2 P1): Apache itself 500s on a
+        # BOM-prefixed .htaccess (verified: baseline also 500), so the
+        # installer must fail closed — refuse, change nothing, create no
+        # backup. After the admin strips the BOM (the documented remedy),
+        # installation must succeed and requests must behave normally.
+        print("[bom] installer refuses BOM file fail-closed; stripped file installs")
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import install as install_mod  # noqa: E402
+        bom_target = inst.docroot / ".htaccess"
+        bom_bytes = b"\xef\xbb\xbf# BEGIN WordPress\nRewriteEngine On\n# END WordPress\n"
+        bom_target.write_bytes(bom_bytes)
+        refused = False
+        try:
+            install_mod.install(bom_target, apply=True)
+        except install_mod.InstallError:
+            refused = True
+        results.check("bom: install refused on BOM file", refused, "no InstallError raised")
+        results.check("bom: BOM file byte-identical after refusal",
+                      bom_target.read_bytes() == bom_bytes, "file was modified")
+        backups = list(inst.docroot.glob(".htaccess.naabgate-backup-*"))
+        results.check("bom: no backup created on refusal", backups == [], f"backups={backups}")
+        # Admin follows the refusal message: strip BOM, re-run installer.
+        bom_target.write_bytes(bom_bytes[len(b"\xef\xbb\xbf"):])
+        install_mod.install(bom_target, apply=True)
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/"})
+        results.check("bom: legitimate request returns exactly 200 after BOM strip + install",
+                      status == 200, f"got {status}")
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
+        results.check("bom: attack blocked after BOM strip + install", status == 403, f"got {status}")
+        bom_target.write_text("# BEGIN WordPress\nRewriteEngine On\n# END WordPress\n", encoding="utf-8")
+
+        # 8. Subdirectory install: core block must also work from a subdir .htaccess.
+        print("[subdir] core block copied into subdirectory")
+        subdir = inst.docroot / "app"
+        subdir.mkdir(exist_ok=True)
+        (subdir / "index.html").write_text("subdir\n", encoding="utf-8")
+        (subdir / ".htaccess").write_text(core, encoding="utf-8")
+        inst.set_htaccess("")  # remove root block; subdir block alone must protect
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/app/?id=1%20UNION%20SELECT%201"})
+        results.check("subdir: block works from subdirectory .htaccess", status == 403, f"got {status}")
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/app/"})
+        results.check("subdir: legitimate subdir request passes", status != 403, f"got {status}")
+    finally:
+        inst.stop()
+
+    print()
+    print(f"RESULT: {results.passed} passed, {len(results.failed)} failed")
+    if results.failed:
+        print("FAILURES:")
+        for name, detail in results.failed:
+            print(f" - {name} :: {detail}")
+        print("--- Apache error log (tail) ---")
+        print(inst.error_log_tail(60))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
