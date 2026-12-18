@@ -50,10 +50,14 @@ First release candidate. Verified state at release:
 
 ## [0.1.0-rc.2] — 2026-12-18
 
-Remediation of three independent audits of 0.1.0-rc.1 (2026-12-18), prepared on the
-isolated `release/0.1.0-rc.2` branch for Linux CI verification. The RC remains
-**untagged/unpublished** until Linux GitHub Actions is green; local verification below
-is Apache 2.4.72 (Win64) plus Debian 2.4.68 results reported by the auditors.
+Remediation of three independent audits of 0.1.0-rc.1 (2026-12-18), plus WordPress/
+WooCommerce staging validation and documentation alignment carried out on the
+`qa/0.1.0-rc.2-compatibility` branch. Linux GitHub Actions run `50260768990` at verified
+head `fc8b529` completed with all three jobs successful (Linux Apache integration:
+258 passed, 0 failed; unit tests: 17 passed; build validation: successful). Local
+verification is Apache 2.4.72 (Win64) plus Debian 2.4.68 results reported by the auditors.
+The candidate remains **untagged and unpublished pending owner review and release
+authorization**.
 
 - Installer: exact marker state machine (orphan/duplicate/nested/mismatched/unknown
   `NAAB GATE` markers refused; optional-module markers never parsed as core terminators);

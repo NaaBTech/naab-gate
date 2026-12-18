@@ -4,7 +4,7 @@
 |---|---|
 | Date | 2026-12-18 |
 | Scope | `docs/en/*` (11 pages) vs `docs/fa/*`, plus root README/CHANGELOG and research docs |
-| Method | Page-by-page inventory against the live file tree; stale-version/count sweep; relative-link check (43 links, 0 broken) |
+| Method | Page-by-page inventory against the live file tree; stale-version/count sweep; relative-link check (re-run at rc.2 PR preparation, 0 broken) |
 
 ## Coverage matrix
 
@@ -15,7 +15,7 @@
 | Configuration & exclusions | `docs/en/configuration.md` | `docs/fa/configuration.md` | E-flag mechanism (not SetEnv) consistent in both. |
 | Rule reference | `docs/en/rule-reference.md` (generated table) | `docs/fa/rule-reference.md` (summary table) | **Partial by design:** Persian is a faithful summary table; full per-rule rationale/examples live in the registry + English page. IDs/targets/severities identical. |
 | Hardening & headers | `docs/en/hardening-and-headers.md` | `docs/fa/hardening.md` | Faithful summary; CSP tuning steps abbreviated (English canonical). HSTS host-only default consistent. |
-| WordPress integration | `docs/en/wordpress.md` | `docs/fa/wordpress.md` | Consistent incl. staging results summary and untested categories. |
+| WordPress integration | `docs/en/wordpress.md` | `docs/fa/wordpress.md` | Consistent incl. staging results summary (WP 7.2 / WC 11.4.1, 56 flows, zero confirmed false positives) and untested categories. |
 | Logging | `docs/en/logging.md` | `docs/fa/logging.md` | Faithful summary (LogFormat snippet identical). |
 | Performance | `docs/en/performance.md` | `docs/fa/performance.md` | Same snapshot numbers and caveats; English canonical for methodology. |
 | Troubleshooting | `docs/en/troubleshooting.md` | `docs/fa/troubleshooting.md` | Faithful (incl. AH00670). |
@@ -33,6 +33,10 @@
   historical (CHANGELOG rc.1 section, test-fixture sample versions in unit tests).
 - Test counts: 258 integration checks / 17 unit tests consistent in README, CHANGELOG,
   ADR, fa README/compatibility.
+- Release status: root README, CHANGELOG rc.2 entry, `docs/en/wordpress.md`, ADR platform
+  row, and fa README all reflect the completed Linux CI run (50260768990), the completed
+  WordPress/WooCommerce staging validation, and the still-outstanding production-like
+  soak. Historical rc.1 CHANGELOG entries were left untouched.
 - NG-026 described as TRACK-only everywhere (en/fa/research/README); CONNECT/TRACE are
   documented as core server behavior, not rule enforcement.
 - HSTS described as host-only default in en/fa hardening docs (matches shipped directive).

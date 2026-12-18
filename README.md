@@ -9,12 +9,16 @@ application runs. No database, no PHP runtime, no root access — a ~10 KB core 
 block generated from a tested rule registry. Built for personal and business websites,
 WordPress, PHP applications, shared hosting, and VPS/dedicated servers.
 
-**Status:** `0.1.0-rc.2` release candidate (**untagged — do not publish yet**; prepared
-on the isolated `release/0.1.0-rc.2` branch pending Linux CI, see CHANGELOG). Apache integration
-suite (258 checks against a real Apache 2.4.72, incl. the full per-rule registry corpus)
-passes; unit tests (17) pass; performance measured (see below). Remaining
-work for 1.0.0 is listed in [CHANGELOG.md](CHANGELOG.md) — notably a live-WordPress soak
-test and LiteSpeed/OpenLiteSpeed verification, which are **not** claimed as compatible today.
+**Status:** `0.1.0-rc.2` release candidate (**untagged and unpublished pending owner
+approval**). Verified results: build consistency **PASS**; unit tests **17/17**; Apache
+integration **258/258** (Apache 2.4.72 locally and Apache 2.4.68 on Linux); Linux GitHub
+Actions **successful** for this candidate (compatibility/documentation work is on the
+`qa/0.1.0-rc.2-compatibility` branch). WordPress 7.2 and WooCommerce 11.4.1 staging
+validation is complete (see [docs/en/wordpress.md](docs/en/wordpress.md)) — distinct from
+the still-outstanding long-duration production-like false-positive soak. Remaining work
+for 1.0.0 is listed in [CHANGELOG.md](CHANGELOG.md) — notably that production-like soak,
+browser-driven Gutenberg editing and plugin/theme ZIP installation/update transactions
+(untested), and LiteSpeed/OpenLiteSpeed verification, which remain **unverified** today.
 
 ## Quick start
 
@@ -56,13 +60,13 @@ percent; reproduced by `python tests/performance/bench.py`.
 | Configuration & exclusions | [docs/en/configuration.md](docs/en/configuration.md) | [docs/fa/configuration.md](docs/fa/configuration.md) |
 | Limitations | [docs/en/limitations.md](docs/en/limitations.md) | [docs/fa/limitations.md](docs/fa/limitations.md) |
 | Troubleshooting | [docs/en/troubleshooting.md](docs/en/troubleshooting.md) | [docs/fa/troubleshooting.md](docs/fa/troubleshooting.md) |
-| Rule reference | [docs/en/rule-reference.md](docs/en/rule-reference.md) | — |
-| Logging | [docs/en/logging.md](docs/en/logging.md) | — |
-| Performance | [docs/en/performance.md](docs/en/performance.md) | — |
-| WordPress | [docs/en/wordpress.md](docs/en/wordpress.md) | — |
-| Hardening & headers | [docs/en/hardening-and-headers.md](docs/en/hardening-and-headers.md) | — |
+| Rule reference | [docs/en/rule-reference.md](docs/en/rule-reference.md) | [docs/fa/rule-reference.md](docs/fa/rule-reference.md) |
+| Logging | [docs/en/logging.md](docs/en/logging.md) | [docs/fa/logging.md](docs/fa/logging.md) |
+| Performance | [docs/en/performance.md](docs/en/performance.md) | [docs/fa/performance.md](docs/fa/performance.md) |
+| WordPress | [docs/en/wordpress.md](docs/en/wordpress.md) | [docs/fa/wordpress.md](docs/fa/wordpress.md) |
+| Hardening & headers | [docs/en/hardening-and-headers.md](docs/en/hardening-and-headers.md) | [docs/fa/hardening.md](docs/fa/hardening.md) |
 | Advanced (server config) | [docs/en/advanced.md](docs/en/advanced.md) | — |
-| Updating & removal | [docs/en/updating-and-removal.md](docs/en/updating-and-removal.md) | — |
+| Updating & removal | [docs/en/updating-and-removal.md](docs/en/updating-and-removal.md) | [docs/fa/updating-and-removal.md](docs/fa/updating-and-removal.md) |
 | Research & architecture | [docs/research/competitive-analysis.md](docs/research/competitive-analysis.md) · [ADR](docs/architecture/architecture-decision-record.md) | — |
 
 ## Development

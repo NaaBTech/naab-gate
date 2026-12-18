@@ -9,27 +9,42 @@ WordPress in the web root: paste the core block at the top of the root `.htacces
 `# BEGIN WordPress`. WordPress in a subdirectory: use that subdirectory's `.htaccess`.
 The profile file (if used) goes immediately after the core block.
 
-## Request shapes tested against real Apache (fixtures)
+## Validated on a real staging site (WordPress 7.2 + WooCommerce 11.4.1)
 
-Passing (not blocked) — representing normal WordPress operation:
+A local staging installation (WordPress 7.2, Apache 2.4.72, PHP 8.3.36) was exercised
+through the distributed core block with scripted HTTP flows and Apache-log rule
+attribution. Full evidence: [wordpress-woocommerce-compatibility.md](../research/wordpress-woocommerce-compatibility.md).
 
-- `/wp-admin/` and admin screens, `/wp-login.php` incl. `redirect_to` parameters and POST login
-- `/wp-admin/admin-ajax.php?action=heartbeat` (and other `action=` values)
-- REST API: `/wp-json/wp/v2/posts?per_page=10&search=…` (incl. percent-encoded Unicode)
-- Feeds (`/feed/`), uploads paths (`/wp-content/uploads/2026/01/photo.jpg`)
-- WooCommerce-shaped AJAX (`?wc-ajax=add_to_cart&product_id=42`)
+WordPress staging covered installation, frontend pages and pretty permalinks, search,
+login/logout, wp-admin screens, Gutenberg editor page load, REST API
+(create/publish via `wp/v2`), `admin-ajax.php` heartbeat, media upload + library,
+comments + moderation queue, cron trigger, and plugin activation.
 
-Blocking (403):
+WooCommerce staging (11.4.1) covered product browsing/search, cart operations
+(add/remove/re-add, fragments, Store API cart), checkout via the Store API with the
+COD test gateway (order created, order-received page), customer registration, REST
+order management (cookie+nonce), webhook delivery after cron, and admin order screens.
 
-- Attack-shaped query strings on any endpoint, including `admin-ajax.php` actions carrying
-  SQLi/XSS payloads — WordPress AJAX is not exempted wholesale.
-- Direct hits on `wp-config.php` backups, `.env`, dumps (core NG-018/021/022).
-- With the profile: `/readme.html` and `/wp-admin/install.php` (post-setup).
+**56 recorded flows passed with zero confirmed false positives.** Attack-shaped query
+strings on WordPress endpoints (XSS, UNION SELECT, `.env`, `wp-config.php`, login-QS
+tautology) were blocked with the expected rule IDs (NG-007/003/018/022/006).
 
-**Honest boundary:** these are WordPress-*shaped* requests against a fixture site, not a
-live WordPress + theme + plugin soak test. A full live-stack matrix (major page builders,
-WooCommerce checkout, common security/cache plugins) is remaining work for 1.0.0 — if a
-plugin flow breaks, use a scoped exclusion (configuration.md), never a blanket admin bypass.
+### Limitations (explicit)
+
+- Browser-driven Gutenberg editing was **not** tested (editor page load + REST
+  create/publish were).
+- Plugin/theme ZIP installation and update transactions were **not** tested
+  (activation via `plugins.php` was).
+- Compatibility with SEO, caching, security, contact-form, and backup plugins is
+  **not established** (not installed in staging). No universal plugin compatibility
+  is claimed.
+- Production-traffic soak remains outstanding (see
+  [false-positive-validation.md](../research/false-positive-validation.md)).
+- WooCommerce API-key authentication over plain HTTP was not validated (WooCommerce
+  requires SSL for key auth; cookie+nonce auth was used, as WC Admin itself does).
+
+If a plugin flow breaks on your site, use a scoped exclusion (configuration.md),
+never a blanket admin bypass.
 
 ## POST bodies and media uploads
 

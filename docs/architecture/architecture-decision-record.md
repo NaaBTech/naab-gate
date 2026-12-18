@@ -100,7 +100,7 @@ PHP companion without redefining rules.
 |---|---|
 | Apache 2.4.x, `mod_rewrite`, `.htaccess` enabled, `AllowOverride` permitting rewrite (typical shared hosting) | **Supported** (tested on 2.4.72 Win64 locally; Linux CI via `apache2`) |
 | Apache in subdirectory (block in subdir `.htaccess`) | Supported (integration-tested) |
-| WordPress on Apache (root or subdir) | Supported as shapes (WordPress-like request corpus); full live-WordPress soak pending for 1.0.0 |
+| WordPress on Apache (root or subdir) | Staging-validated (WordPress 7.2 + WooCommerce 11.4.1 scripted flows, zero confirmed false positives; browser-driven editor and ZIP install/update transactions untested — see `docs/research/wordpress-woocommerce-compatibility.md`) |
 | LiteSpeed / OpenLiteSpeed | **Not claimed** — separate verification required (`mod_rewrite` emulation differs) |
 | Nginx, Caddy, IIS | Not supported (roadmap: independent implementations) |
 | Apache < 2.4, `mod_rewrite` unavailable, `.htaccess` disabled | Not supported (core edition cannot load) |
