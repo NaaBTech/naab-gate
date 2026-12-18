@@ -7,6 +7,9 @@ __pycache__/
 *.naabgate-backup-*
 .htaccess.backup-*
 
+# Release package outputs (built by scripts/package_release.py)
+dist-release/
+
 # Local test artifacts
 tests/performance/results.local.json
 *.pid
