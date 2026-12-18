@@ -7,10 +7,11 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 | Current version | `0.1.0-rc.2` (published Pre-release, untagged→tagged `v0.1.0-rc.2`) |
 | Release tag | `v0.1.0-rc.2` → annotated tag object `751aa24…`, target commit `836cf599d0ee9d3634dc930139009f0e51574770` |
 | GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v0.1.0-rc.2 (Pre-release, private repo; assets: `naab-gate-0.1.0-rc.2-apache.zip` sha256 `6d180180c08808e6b5fe0e11037a81ddc285d34eafbb2cda98ef7e5407b3a0cb`, `SHA256SUMS`) |
-| Main commit (at release) | `836cf599d0ee9d3634dc930139009f0e51574770` (merge of PR #1; parents `e12777f` + `a42dce6`) |
-| Active development branch | `qa/1.0.0-readiness` (this status file's commit; based on `main` @ `836cf59`) |
+| Main commit (at release) | `836cf599d0ee9d3634dc930139009f0e51574770` (merge of PR #1; parents `e12777f` + `a42dce6`) — **the tagged rc.2 commit** |
+| Current main HEAD | `b197b872827b19c16e347145a9191b18630803b0` (merge of PR #2; parents `836cf59` + `4834bbd`) |
+| Active development branch | `qa/status-update-rc2` (this status update; based on `main` @ `b197b87`) |
 | Default branch | `main` (repository remains **PRIVATE**) |
-| Latest verified CI runs | main push `50267751086` success @ `836cf59`; PR #1 runs `50261872716`/`50261834912` success @ `a42dce6`; staging/compat runs `50260768990`, `50255002368`, `50255528890` success |
+| Latest verified CI runs | main push `50270219101` success @ `b197b87`; PR #2 run `50270033777` success @ `4834bbd`; main push `50267751086` success @ `836cf59`; PR #1 runs `50261872716`/`50261834912` success @ `a42dce6` |
 
 ## Verification baseline (exact values)
 
@@ -33,8 +34,10 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 
 ## In-progress milestones
 
-- [ ] `qa/1.0.0-readiness`: CI hardening (doc-link validation, packaging validation,
-      weekly scheduled workflow, current action majors) — this branch, pending PR CI + merge.
+- [x] `qa/1.0.0-readiness`: CI hardening (doc-link validation, packaging validation,
+      weekly scheduled workflow, current action majors) — merged via PR #2 (`b197b87`),
+      verified on `main` (build/unit/links/package/integration + Linux CI run `50270219101`).
+- [ ] Next 1.0.0 readiness work item (see below) — branch to be created when started.
 
 ## Blocked milestones
 
@@ -43,8 +46,8 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 
 ## Next highest-priority task
 
-Merge this QA branch after green PR CI, then start 1.0.0 readiness item 2/1 (browser-driven
-WP flows + plugin-category staging; see PROJECT-ROADMAP.md). 
+Start 1.0.0 readiness item 2/1 on a fresh `qa/` branch from `main`: browser-driven
+WP flows + plugin-category staging (see PROJECT-ROADMAP.md). 
 
 ## Outstanding release gates for 1.0.0
 
