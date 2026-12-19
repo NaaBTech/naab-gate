@@ -31,10 +31,11 @@ tautology) were blocked with the expected rule IDs (NG-007/003/018/022/006).
 
 ### Limitations (explicit)
 
-- Browser-driven Gutenberg editing was validated at title level: in a real Chromium
-  engine (CDP), the editor loads with zero blocked requests, the post title was typed
-  into the editor-canvas iframe and saved via **Save draft** (verified afterwards by
-  REST as draft “Browser Staging Title”). Deeper block-content composition was not driven.
+- Browser-driven Gutenberg editing was validated in a real Chromium engine (CDP): the
+  editor loads with zero blocked requests, the post title and a body paragraph were
+  typed into the editor-canvas iframe and saved via **Save draft** (verified afterwards
+  by REST, draft content included the typed paragraph). Deeper block composition
+  (multiple blocks, embeds, patterns) was not driven.
 - Plugin/theme ZIP installation was tested via the real WP upload UI (Wordfence,
   GeneratePress theme, plus CF7/Yoast/WP Super Cache/UpdraftPlus in the research
   addenda), and CF7 + GeneratePress **update** transactions were completed via
