@@ -189,6 +189,35 @@ Same staging site (WordPress 7.2 / Apache 2.4.72 / PHP 8.3.36, NaaB Gate core ac
 No legitimate request was blocked in any addendum flow; every anomaly above was verified
 rule-free in the Apache log.
 
+## Addendum 3 (2026-12-19): interactive editing, ZIP updates, scan/backup progression
+
+Same staging site (WordPress 7.2 / Apache 2.4.72 / PHP 8.3.36, NaaB Gate core active):
+
+- **Browser-driven editing (completed):** in Chromium via CDP, after dismissing the editor
+  welcome tour, the post title (`H1` in the same-origin `editor-canvas` iframe) was focused
+  and typed via real CDP keyboard input, a body paragraph was typed into the first body
+  block, and **Save draft** was clicked — landing on `post.php?post=63&action=edit` with the
+  typed title in the top bar. REST verification returned draft 63 with the typed title and
+  paragraph content. Zero blocked requests / rule hits during the browser phase.
+- **ZIP update transactions (completed):** re-uploading Contact Form 7 and GeneratePress
+  reached WordPress's overwrite-confirmation screens; following the confirmation links
+  completed both updates successfully (plugins/themes pages and frontend healthy after).
+- **Wordfence scan:** with the correct AJAX field (`nonce`, wp-ajax nonce from the admin
+  page), `wordfence_scan` returned `ok:1`; 60 `wordfence_doScan` steps all returned 200
+  with no rule matches, and `wordfence_loadIssues` reported 0 issues. An explicit
+  completion marker was not observed in step responses within the window, so scan
+  *completion* is not claimed — start + stepping + issue listing are evidenced.
+- **UpdraftPlus backup:** `backupnow` (correct credential-test nonce) started jobs whose
+  progress advanced on each `activejobs_list` poll (plugin dump batching thousands of
+  files); near the end the job repeatedly reported “backup has not finished; a resumption
+  is scheduled”, advancing one stage per cron cycle. No backup files appeared within
+  the staging window; completion remains not claimed (no request was blocked).
+- **WP Super Cache settings page** loads 200 at the correct slug
+  (`options-general.php?page=wpsupercache`); the settings-save transaction itself was
+  not driven (SPA form contract).
+
+No legitimate request was blocked in any addendum-3 flow.
+
 ## Final assessment
 
 For the exercised scope, the distributed NaaB Gate core is compatible with a real
