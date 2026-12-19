@@ -43,9 +43,11 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
       verified on `main` (build/unit/links/package/integration + Linux CI run `50270219101`).
 - [x] `qa/1.0.0-wp-plugin-validation`: plugin-category staging + synthetic volume pass +
       optional-module bench phases — merged via PR #4 (`0258ce7`).
-- [ ] `qa/1.0.0-wp-browser-plugin-flows`: Wordfence/theme ZIP transactions, CF7 update
+- [x] `qa/1.0.0-wp-browser-plugin-flows`: Wordfence/theme ZIP transactions, CF7 update
       probe, WPSC settings, UpdraftPlus backupnow contract, Chromium editor load —
-      this branch, pending PR CI + merge.
+      merged via PR #5 (`2f5bdb5`).
+- [ ] `qa/1.0.0-browser-editing-backup`: browser title typing + Save draft (REST-verified),
+      UpdraftPlus backup polling/resumption (completion not observed) — this branch, pending PR CI + merge.
 
 ## Blocked milestones
 
@@ -54,9 +56,8 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 
 ## Next highest-priority task
 
-Interactive browser editing/saving (title typing targetable via CDP), ZIP update-transaction
-completion, and UpdraftPlus backup completion — then security-plugin deep flows
-(see PROJECT-ROADMAP.md). 
+Deep block-content browser editing, WP Super Cache settings-save transaction, UpdraftPlus
+backup completion, and security-plugin deep flows (see PROJECT-ROADMAP.md). 
 
 ## Outstanding release gates for 1.0.0
 

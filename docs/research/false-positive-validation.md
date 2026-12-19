@@ -36,7 +36,7 @@ public template files (`.env.example`, `openapi.yaml`), health-style methods
 | Integration corpus (fixtures + registry, per run) | 258 checks (incl. ~90 negative examples) | 0 unexpected 403s | 0 |
 | WordPress/WooCommerce staging flows (final run) | 56 recorded requests | 0 (`blocked_legitimate: []`) | 0 |
 | Synthetic volume pass (same staging site) | 810 requests (600 anonymous across 15 public paths ×40 rounds + 210 admin across 7 paths ×30), 1,309 s elapsed, all HTTP 200, 0 errors | 0 | 0 rule hits in the Apache log segment |
-| Plugin/theme ZIP + browser-load pass (same staging site) | 18 recorded install/activation/admin/frontend flows + ZIP update confirmations (plugin + theme) + Chromium editor-load session | 0 | 0 (all anomalies verified rule-free in log) |
+| Plugin/theme ZIP + browser pass (same staging site) | 18 recorded install/activation/admin/frontend flows + ZIP update confirmations (plugin + theme) + Chromium editor load, title typing and save (REST-verified draft) | 0 | 0 (all anomalies verified rule-free in log) |
 | Attack positive controls (staging) | 5 query-string controls | — (all blocked) | NG-003, NG-006, NG-007, NG-018, NG-022 as expected |
 
 Duration/volume honesty: the staging evidence comes from scripted sessions on

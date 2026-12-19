@@ -177,9 +177,14 @@ Same staging site (WordPress 7.2 / Apache 2.4.72 / PHP 8.3.36, NaaB Gate core ac
 - **Browser-driven editor load (Edge/Chromium via CDP):** `post-new.php` loaded in a real
   browser engine, editor JS executed (block-editor landmarks + “Save draft” present,
   screenshot captured in staging), with **zero** blocked requests / rule hits in the
-  Apache log segment. In-editor typing into the title field was not reliably targetable
-  via CDP in this attempt, so interactive editing/saving remains unvalidated beyond
-  load + REST create/publish (Addendum 1).
+  Apache log segment.
+- **Browser-driven editing (completed, same CDP technique):** after dismissing the welcome
+  tour, the post title element (an `H1` inside the same-origin `editor-canvas` iframe,
+  aria-label “Add title”) was focused and text inserted with real CDP keyboard input
+  events; clicking **Save draft** navigated to `post.php?post=61&action=edit` with the
+  top bar showing the typed title and “Saved”, and a REST search afterwards returned
+  draft 61 titled “Browser Staging Title”. Interactive editing/saving is therefore
+  validated at title level; deeper block-content composition was not driven.
 
 No legitimate request was blocked in any addendum flow; every anomaly above was verified
 rule-free in the Apache log.
@@ -192,7 +197,7 @@ zero legitimate requests were blocked, and all query-string attack controls were
 with the expected rule IDs.** Addendum 2 extends this to ZIP install transactions
 (plugins + theme), security-plugin smoke, and Chromium editor load, still with zero
 legitimate blocks. This substantiates the WordPress/WooCommerce compatibility profile
-for the tested flows. It does not establish universal plugin compatibility, interactive
-browser editing/saving, ZIP update-transaction completion, backup creation completion,
+for the tested flows. It does not establish universal plugin compatibility, deep
+block-content browser editing, backup creation completion,
 or production-traffic reliability — those remain explicitly open
 (see `false-positive-validation.md`).
