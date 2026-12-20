@@ -98,8 +98,6 @@ class DistTests(unittest.TestCase):
     def test_markers_and_mechanism_warnings(self):
         self.assertIn("# BEGIN NAAB GATE", self.core_text)
         self.assertIn("# END NAAB GATE", self.core_text)
-        self.assertNotIn("# BEGIN NaaB GATE", self.core_text)
-        self.assertNotIn("# END NaaB GATE", self.core_text)
         self.assertIn("does NOT inspect the request body", self.core_text)
         self.assertIn("E=NAAB_GATE_DISABLE:1", self.core_text)
         self.assertNotIn("SetEnv NAAB_GATE", self.core_text)
@@ -234,7 +232,6 @@ class InstallerTests(unittest.TestCase):
             result = install_mod.remove(target, apply=True)
             self.assertTrue(result["backup"].exists())
             restored = target.read_text(encoding="utf-8")
-            self.assertNotIn("NaaB GATE", restored)
             self.assertNotIn("NAAB GATE", restored)
             self.assertEqual(restored, original)  # byte-for-byte round-trip
 
@@ -412,41 +409,39 @@ class InstallerTests(unittest.TestCase):
                     self.assertIn("mixes line endings", st["malformed"] or "")
 
     def test_naab_spelling_block_recognized_and_removable(self):
-        # Canonical uppercase NAAB markers (the generated spelling) and the
-        # intermediate NaaB spelling (brief 1.0.0 archive build) must both
-        # be recognized: status installed, duplicate install refused,
-        # remove works.
-        for brand in ("NAAB", "NaaB"):
-            with self.subTest(brand=brand):
-                with tempfile.TemporaryDirectory() as td:
-                    target = pathlib.Path(td) / ".htaccess"
-                    target.write_bytes(
-                        b"# WP\nRewriteEngine On\n"
-                        + f"# BEGIN {brand} GATE 1.0.0 [CORE]\nRewriteEngine On\n# END {brand} GATE 1.0.0\n".encode())
-                    st = install_mod.status(target)
-                    self.assertTrue(st["installed"])
-                    self.assertEqual(st["version"], "1.0.0")
-                    with self.assertRaises(install_mod.InstallError):
-                        install_mod.install(target, apply=True)
-                    install_mod.remove(target, apply=True)
-                    self.assertEqual(target.read_bytes(), b"# WP\nRewriteEngine On\n")
+        # Canonical uppercase NAAB markers (the generated spelling): status
+        # must recognize them, duplicate install must refuse, and remove
+        # must work.
+        with tempfile.TemporaryDirectory() as td:
+            target = pathlib.Path(td) / ".htaccess"
+            target.write_bytes(
+                b"# WP\nRewriteEngine On\n"
+                b"# BEGIN NAAB GATE 1.0.0 [CORE]\nRewriteEngine On\n# END NAAB GATE 1.0.0\n")
+            st = install_mod.status(target)
+            self.assertTrue(st["installed"])
+            self.assertEqual(st["version"], "1.0.0")
+            with self.assertRaises(install_mod.InstallError):
+                install_mod.install(target, apply=True)
+            install_mod.remove(target, apply=True)
+            self.assertEqual(target.read_bytes(), b"# WP\nRewriteEngine On\n")
 
-    def test_marker_brand_spelling_must_match(self):
-        # BEGIN/END brand spellings must match (NAAB vs intermediate NaaB);
-        # a mixed-spelling block is malformed and refused fail-closed.
-        for text in (
-            "# BEGIN NaaB GATE 1.0.0 [CORE]\nRewriteEngine On\n# END NAAB GATE 1.0.0\n",
-            "# BEGIN NAAB GATE 1.0.0 [CORE]\nRewriteEngine On\n# END NaaB GATE 1.0.0\n",
-        ):
-            with self.subTest(text=text.splitlines()[0]):
+    def test_intermediate_mixed_case_spelling_refused(self):
+        # Markers written with the intermediate mixed-case brand spelling
+        # are near-match candidates: the strict grammar refuses them
+        # fail-closed (status malformed, remove raises, file unchanged).
+        for begin_brand, end_brand in (("NaaB", "NAAB"), ("NAAB", "NaaB"), ("NaaB", "NaaB")):
+            with self.subTest(begin=begin_brand, end=end_brand):
+                text = (f"# BEGIN {begin_brand} GATE 1.0.0 [CORE]\nRewriteEngine On\n"
+                        f"# END {end_brand} GATE 1.0.0\n")
                 with tempfile.TemporaryDirectory() as td:
                     target = pathlib.Path(td) / ".htaccess"
                     target.write_text(text, encoding="utf-8")
                     st = install_mod.status(target)
                     self.assertFalse(st["installed"])
-                    self.assertIn("does not match", st["malformed"] or "")
+                    self.assertIn("exact supported format", st["malformed"] or "")
                     with self.assertRaises(install_mod.InstallError):
                         install_mod.remove(target, apply=True)
+                    self.assertEqual(target.read_text(encoding="utf-8"), text)
 
     def test_missing_companion_fails_build(self):
         # Audit rc1 P2: build/--check must fail closed when a required
