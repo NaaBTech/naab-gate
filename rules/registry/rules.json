@@ -1,6 +1,6 @@
 {
   "product": "NaaB Gate",
-  "registry_version": "0.1.0-rc.2",
+  "registry_version": "1.0.0",
   "last_reviewed": "2026-12-18",
   "notes": [
     "Canonical rule definitions for NaaB Gate. dist/apache files are generated from this registry by scripts/build.py; do not edit generated rule blocks by hand.",

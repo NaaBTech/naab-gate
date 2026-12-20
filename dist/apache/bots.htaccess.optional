@@ -1,4 +1,4 @@
-# BEGIN NAAB GATE 0.1.0-rc.2 [OPTIONAL BOTS MODULE (not included by default)]
+# BEGIN NAAB GATE 1.0.0 [OPTIONAL BOTS MODULE (not included by default)]
 # NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech
 # Stop malicious requests before they reach your application.
 # OPTIONAL: User-Agent / Referer based friction rules only.
@@ -41,4 +41,4 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-103]
 
 </IfModule>
 
-# END NAAB GATE 0.1.0-rc.2
+# END NAAB GATE 1.0.0
