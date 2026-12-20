@@ -4,6 +4,15 @@ All notable changes to NaaB Gate are documented here.
 Versioning is by rule-ID stability: released IDs keep their meaning; pattern changes that
 alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
+## [Unreleased]
+
+- **Nginx edition** (generated from the same registry): `dist/nginx/naab-gate-maps.conf` +
+  `naab-gate-server.conf` (http/server includes), optional bots maps/server files, and an
+  optional hardening snippet. Verified against real Nginx 1.31.11 locally (238 checks:
+  fixtures, registry negatives, per-rule isolated positives, bots, hardening) with a new
+  Linux CI job. See `docs/en/nginx.md` and `docs/architecture/nginx-edition.md`.
+  No rule patterns changed; Apache artifacts unchanged.
+
 ## [0.1.0-rc.1] — 2026-12-18
 
 First release candidate. Verified state at release:
