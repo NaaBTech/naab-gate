@@ -12,7 +12,7 @@ In your hosting file manager (or FTP), copy your site's `.htaccess` file to
 
 ### Way A — no shell needed (shared hosting, recommended for most users)
 
-1. Download `naab-gate-0.1.0-rc.2-apache.zip` from the GitHub Pre-release (or open
+1. Download `naab-gate-1.0.0-apache.zip` from the GitHub Release (or open
    `dist/apache/.htaccess` in this repository).
 2. Copy **the whole text** of that file.
 3. Open your site's `.htaccess` in the file manager and paste it at the **very top**,
