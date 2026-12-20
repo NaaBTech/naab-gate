@@ -18,10 +18,9 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
   after this audit round; description/topics configured.
 - **Brand spelling:** the display name is `NaaB Gate` throughout prose and docs;
   generated machine markers use the uppercase `NAAB GATE` spelling (matching the
-  BEGIN/END grammar). The installer also recognizes the intermediate `NaaB GATE`
-  spelling from a brief 1.0.0 archive build (status/remove/duplicate refusal) and
-  refuses blocks whose BEGIN/END spellings differ. Environment-variable names
-  (`NAAB_GATE_*`) are unchanged technical identifiers. No rule patterns changed.
+  BEGIN/END grammar), and the installer refuses blocks written with any other
+  marker spelling fail-closed. Environment-variable names (`NAAB_GATE_*`) are
+  unchanged technical identifiers. No rule patterns changed.
 
 ## [1.0.0] — 2026-12-20
 

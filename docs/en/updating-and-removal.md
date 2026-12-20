@@ -13,10 +13,12 @@ Manually: replace the text between `# BEGIN NAAB GATE … [CORE]` and `# END NAA
 with the new `dist/apache/.htaccess` block. The optional modules update the same way
 (each has its own markers). Never stack two versions of the block.
 
-Note: a brief 1.0.0 archive build used the intermediate `# BEGIN NaaB GATE …`
-spelling. The installer recognizes that spelling too (status/remove); generated
-blocks use `# BEGIN NAAB GATE …`. When updating manually, replace the whole block
-with the new block (do not just rename its marker lines).
+Note: a brief 1.0.0 archive build used an intermediate mixed-case marker
+spelling. The installer refuses such blocks fail-closed: remove a block written
+with that spelling manually (delete the text between its BEGIN and END marker
+lines), then install the new block. Generated blocks use `# BEGIN NAAB GATE …`;
+when updating manually, replace the whole block with the new block (do not just
+rename its marker lines).
 
 Breaking-change policy: rule IDs are stable once released. A rule whose pattern changes
 semantically keeps its ID only if its positive/negative corpus intent is unchanged;
