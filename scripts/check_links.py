@@ -2,8 +2,9 @@
 """Validate relative links in Markdown documentation.
 
 Walks all *.md files (excluding .git and build outputs), extracts
-[FIXME](...) links, skips external/mailto/anchor-only targets, and fails
-if any relative target does not exist on disk.
+[text](target) links (including titled links `[text](target "title")` and
+angle-bracket targets `[text](<target>)`), skips external/mailto/anchor-only
+targets, and fails if any relative target does not exist on disk.
 
 Usage: python scripts/check_links.py
 """
@@ -16,6 +17,21 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", "dist-release", "__pycache__"}
 
 
+def extract_targets(text):
+    """Return normalized link targets from Markdown text."""
+    targets = []
+    for raw in re.findall(r"\]\(([^)]+)\)", text):
+        raw = raw.strip()
+        if raw.startswith("<"):
+            end = raw.find(">")
+            target = raw[1:end] if end > 0 else raw.strip("<>")
+        else:
+            target = raw.split()[0] if raw.split() else ""
+        if target:
+            targets.append(target)
+    return targets
+
+
 def main():
     broken = []
     checked = 0
@@ -23,7 +39,7 @@ def main():
         if any(part in SKIP_DIRS for part in md.relative_to(ROOT).parts):
             continue
         text = md.read_text(encoding="utf-8", errors="replace")
-        for target in re.findall(r"\]\(([^)]+)\)", text):
+        for target in extract_targets(text):
             if target.startswith(("http://", "https://", "mailto:", "#")):
                 continue
             rel = urllib.parse.unquote(target.split("#")[0])

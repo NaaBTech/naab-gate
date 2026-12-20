@@ -69,7 +69,10 @@ def _read(target):
     target = pathlib.Path(target)
     if not target.exists():
         return "", "\n", False
-    raw = target.read_bytes()
+    try:
+        raw = target.read_bytes()
+    except OSError as exc:
+        raise InstallError(f"cannot read {target}: {exc}") from exc
     if raw.startswith(UTF8_BOM):
         raise InstallError(
             f"{target} starts with a UTF-8 BOM. Apache rejects BOM-prefixed "
@@ -87,13 +90,19 @@ def _read(target):
 
 
 def _write(target, text_lf, eol):
-    pathlib.Path(target).write_bytes(text_lf.replace("\n", eol).encode("utf-8"))
+    try:
+        pathlib.Path(target).write_bytes(text_lf.replace("\n", eol).encode("utf-8"))
+    except OSError as exc:
+        raise InstallError(f"cannot write {target}: {exc}") from exc
 
 
 def _backup(target):
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup = pathlib.Path(str(target) + f".naabgate-backup-{stamp}")
-    shutil.copy2(target, backup)
+    try:
+        shutil.copy2(target, backup)
+    except OSError as exc:
+        raise InstallError(f"cannot create backup for {target}: {exc}") from exc
     return backup
 
 
