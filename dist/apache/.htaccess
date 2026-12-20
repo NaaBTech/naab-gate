@@ -1,4 +1,4 @@
-# BEGIN NAAB GATE 0.1.0-rc.2 [CORE]
+# BEGIN NAAB GATE 1.0.0 [CORE]
 # NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech
 # Stop malicious requests before they reach your application.
 # Requirements: Apache 2.4, mod_rewrite, .htaccess enabled (AllowOverride).
@@ -193,4 +193,4 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-029]
 
 </IfModule>
 
-# END NAAB GATE 0.1.0-rc.2
+# END NAAB GATE 1.0.0

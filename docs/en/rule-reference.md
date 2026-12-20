@@ -1,6 +1,6 @@
 # Rule reference
 
-Generated from `rules/registry/rules.json` (registry 0.1.0-rc.2, reviewed 2026-12-18).
+Generated from `rules/registry/rules.json` (registry 1.0.0, reviewed 2026-12-18).
 Severity/confidence describe the signature, not your overall security. Every rule below is opt-out individually (see configuration.md).
 
 ## Core rules (default enabled)

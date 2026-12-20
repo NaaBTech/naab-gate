@@ -4,7 +4,16 @@ All notable changes to NaaB Gate are documented here.
 Versioning is by rule-ID stability: released IDs keep their meaning; pattern changes that
 alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
-## [Unreleased]
+## [1.0.0] — 2026-12-20
+
+First stable release. Includes everything from `0.1.0-rc.2` below, plus the Nginx edition
+and simpler onboarding described next. Verified on the exact release commit: build
+consistency PASS; unit tests 27/27; Apache integration 258/258 (2.4.72 local, 2.4.68
+Linux CI); Nginx integration 238/238; WordPress 7.2 + WooCommerce 11.4.1 staging
+validation documented. Known limitations remain as documented in
+`docs/en/limitations.md` (no POST-body inspection; LiteSpeed/OpenLiteSpeed unverified;
+production-like soak outstanding; deep browser composition/settings-save/backup
+completion not driven) — see the rc.2 section below for the full evidence record.
 
 - **Simpler onboarding:** interactive installer mode (`python scripts/install.py` with no
   arguments — guided prompts, plan-first, explicit confirmation), one-page simple guides
@@ -15,7 +24,7 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
   optional hardening snippet. Verified against real Nginx 1.31.11 locally (238 checks:
   fixtures, registry negatives, per-rule isolated positives, bots, hardening) with a new
   Linux CI job. See `docs/en/nginx.md` and `docs/architecture/nginx-edition.md`.
-  No rule patterns changed; Apache artifacts unchanged.
+  No rule patterns changed.
 
 ## [0.1.0-rc.1] — 2026-12-18
 

@@ -4,21 +4,19 @@
 
 > Stop malicious requests before they reach your application.
 
-NaaB Gate blocks suspicious HTTP requests at the Apache web-server level, before PHP or your
-application runs. No database, no PHP runtime, no root access — a ~10 KB core `.htaccess`
-block generated from a tested rule registry. Built for personal and business websites,
-WordPress, PHP applications, shared hosting, and VPS/dedicated servers.
+NaaB Gate blocks suspicious HTTP requests at the web-server level, before PHP or your
+application runs — for Apache 2.4 (`.htaccess`) and Nginx (generated `map`+server edition).
+No database, no PHP runtime, no root access for the Apache edition. Built for personal and
+business websites, WordPress, PHP applications, shared hosting, and VPS/dedicated servers.
 
-**Status:** `0.1.0-rc.2` release candidate (**untagged and unpublished pending owner
-approval**). Verified results: build consistency **PASS**; unit tests **27/27**; Apache
-integration **258/258** (Apache 2.4.72 locally and Apache 2.4.68 on Linux); Linux GitHub
-Actions **successful** for this candidate (compatibility/documentation work is on the
-`qa/0.1.0-rc.2-compatibility` branch). WordPress 7.2 and WooCommerce 11.4.1 staging
-validation is complete (see [docs/en/wordpress.md](docs/en/wordpress.md)) — distinct from
-the still-outstanding long-duration production-like false-positive soak. Remaining work
-for 1.0.0 is listed in [CHANGELOG.md](CHANGELOG.md) — notably that production-like soak,
-browser-driven Gutenberg editing and plugin/theme ZIP installation/update transactions
-(untested), and LiteSpeed/OpenLiteSpeed verification, which remain **unverified** today.
+**Status:** `1.0.0` stable (prepared on the `release/1.0.0` branch; tag `v1.0.0` and the
+GitHub Release are created from the merged `main` commit of this branch). Verified results:
+build consistency **PASS**; unit tests **27/27**; Apache integration **258/258** (Apache
+2.4.72 locally, 2.4.68 on Linux); Nginx integration **238/238**; Linux GitHub Actions
+**successful**. WordPress 7.2 / WooCommerce 11.4.1 staging validation is complete (see
+[docs/en/wordpress.md](docs/en/wordpress.md)) — distinct from the still-outstanding
+long-duration production-like false-positive soak. LiteSpeed/OpenLiteSpeed remain
+**unverified** and are not claimed as supported (see [CHANGELOG.md](CHANGELOG.md)).
 
 ## Quick start
 
