@@ -115,7 +115,7 @@ def validate(data):
 def render_block(rules, version, optional):
     lines = []
     title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
-    lines.append(f"# BEGIN NaaB GATE {version} [{title}]")
+    lines.append(f"# BEGIN NAAB GATE {version} [{title}]")
     lines.append("# NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech")
     lines.append("# Stop malicious requests before they reach your application.")
     if optional:
@@ -153,7 +153,7 @@ def render_block(rules, version, optional):
     lines.append("")
     lines.append("</IfModule>")
     lines.append("")
-    lines.append(f"# END NaaB GATE {version}")
+    lines.append(f"# END NAAB GATE {version}")
     return "\n".join(lines) + "\n"
 
 
@@ -186,7 +186,7 @@ def _nginx_id_var(rule):
 def render_nginx_maps(rules, version, optional):
     title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
     lines = [
-        f"# BEGIN NaaB GATE {version} [NGINX MAPS: {title}]",
+        f"# BEGIN NAAB GATE {version} [NGINX MAPS: {title}]",
         "# NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech",
         "# Include in the http {} context. Generated from rules/registry/rules.json;",
         "# do not edit by hand (re-run python scripts/build.py).",
@@ -200,14 +200,14 @@ def render_nginx_maps(rules, version, optional):
         lines.append('    default "";')
         lines.append("}")
         lines.append("")
-    lines.append(f"# END NaaB GATE {version}")
+    lines.append(f"# END NAAB GATE {version}")
     return "\n".join(lines) + "\n"
 
 
 def render_nginx_server(rules, version, optional):
     title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
     lines = [
-        f"# BEGIN NaaB GATE {version} [NGINX SERVER: {title}]",
+        f"# BEGIN NAAB GATE {version} [NGINX SERVER: {title}]",
         "# Include inside server {} (evaluated in rewrite phase, before locations).",
         "# Comment out a rule's if-block (and its map) to exclude that single rule;",
         "# regeneration restores it. Log $naab_rule to attribute blocks (see docs/en/nginx.md).",
@@ -217,7 +217,7 @@ def render_nginx_server(rules, version, optional):
         lines.append(f"# {rule['id']} ({_nginx_var(rule)})")
         lines.append(f"if ({_nginx_id_var(rule)}) {{ set $naab_rule {rule['id']}; return 403; }}")
         lines.append("")
-    lines.append(f"# END NaaB GATE {version}")
+    lines.append(f"# END NAAB GATE {version}")
     return "\n".join(lines) + "\n"
 
 

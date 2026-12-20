@@ -1,4 +1,4 @@
-# BEGIN NaaB GATE WORDPRESS PROFILE (optional compatibility layer)
+# BEGIN NAAB GATE WORDPRESS PROFILE (optional compatibility layer)
 # NaaB Gate - WordPress profile - (c) NaaB Tech
 #
 # OPTIONAL. This profile adds WordPress-specific hardening on top of
@@ -108,4 +108,4 @@
 #     RewriteRule .* - [E=NAAB_GATE_DISABLE:1]
 # </IfModule>
 
-# END NaaB GATE WORDPRESS PROFILE
+# END NAAB GATE WORDPRESS PROFILE

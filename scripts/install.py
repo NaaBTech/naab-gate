@@ -21,10 +21,11 @@ Principles:
     Malformed, duplicate, nested, orphan, or unterminated NaaB GATE
     markers of any kind are refused — optional-module markers (e.g.
     `# END NaaB GATE HARDENING`) are never mistaken for the core terminator.
-    Generated markers use the NaaB brand spelling; the legacy all-caps
-    NAAB spelling (blocks installed by earlier 1.0.0 builds) is still
-    recognized for status/remove, but a block's BEGIN/END spellings must
-    match each other.
+    Generated machine markers use the uppercase NAAB GATE spelling
+    (matching the BEGIN/END grammar; the display name elsewhere is
+    NaaB Gate). The intermediate NaaB GATE spelling from a brief 1.0.0
+    archive build is also recognized for status/remove, but a block's
+    BEGIN/END spellings must match each other.
 
 Usage:
   python scripts/install.py install --target /path/to/.htaccess [--yes]
@@ -40,10 +41,10 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CORE_BLOCK_SOURCE = ROOT / "dist" / "apache" / ".htaccess"
-# Strict accepted marker prefix: exactly `# BEGIN NaaB GATE` /
-# `# END NaaB GATE`, one literal space before any rest, no indentation.
-# The legacy all-caps `NAAB` spelling is accepted as an alternative brand
-# token for blocks installed before the rename; BEGIN/END brands must match.
+# Strict accepted marker prefix: exactly `# BEGIN NAAB GATE` /
+# `# END NAAB GATE`, one literal space before any rest, no indentation.
+# The intermediate `NaaB` brand token (brief 1.0.0 archive build) is also
+# accepted; BEGIN/END brands must match each other.
 STRICT_MARKER_RE = re.compile(r"^# (?P<action>BEGIN|END) (?P<brand>NAAB|NaaB) GATE(?: (?P<rest>\S.*))?$")
 UTF8_BOM = b"\xef\xbb\xbf"
 _VERSION = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
@@ -145,7 +146,7 @@ def _is_marker_candidate(line):
 
 
 def _classify_begin(rest):
-    """Map the text after '# BEGIN NaaB GATE' to (kind, version|None) using
+    """Map the text after '# BEGIN NAAB GATE' to (kind, version|None) using
     exact anchored grammars; anything else is unknown (None)."""
     rest = rest.strip()
     for kind, pattern in BEGIN_PATTERNS:
@@ -157,15 +158,15 @@ def _classify_begin(rest):
 
 def _find_block(text):
     """Locate the core block with a marker state machine over all
-    `# BEGIN/END NaaB GATE ...` lines (core, bots, hardening, wordpress).
+    `# BEGIN/END NAAB GATE ...` lines (core, bots, hardening, wordpress).
 
     Returns the core span dict, or None when no core block exists. Raises
     InstallError for: marker candidates that fail the exact strict grammar
     (altered spacing/case/indentation or attached suffixes), unknown marker
     kinds (including BEGIN lines with trailing garbage), orphan END (any
-    kind, including non-versioned like `# END NaaB GATE RC1`), nested BEGIN,
+    kind, including non-versioned like `# END NAAB GATE RC1`), nested BEGIN,
     mismatched END kind/version, mismatched BEGIN/END brand spelling
-    (NaaB vs legacy NAAB), duplicate blocks of any managed kind, or
+    (NAAB vs intermediate NaaB), duplicate blocks of any managed kind, or
     EOF inside a block.
     """
     core_span = None
@@ -181,7 +182,7 @@ def _find_block(text):
                 raise InstallError(
                     "malformed NaaB Gate markers: near-match marker line "
                     f"{raw_line.strip()!r} does not use the exact supported format "
-                    "('# BEGIN NaaB GATE ...' / '# END NaaB GATE ...'); refusing to modify")
+                    "('# BEGIN NAAB GATE ...' / '# END NAAB GATE ...'); refusing to modify")
         line_end = offset + len(line)
         if m:
             action = m.group("action")
