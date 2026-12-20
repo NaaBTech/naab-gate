@@ -300,7 +300,54 @@ def remove(target, apply=False):
     return {"plan": "\n".join(plan_lines), "backup": backup}
 
 
+def run_interactive(input_fn=input, print_fn=print):
+    """Guided simple mode (no command-line arguments needed).
+
+    Always shows the dry-run plan first and changes nothing unless the
+    user explicitly answers y at the confirmation prompt.
+    """
+    print_fn("NaaB Gate installer (simple mode)")
+    print_fn("You will see a plan first. Nothing changes unless you answer y at the end.")
+    try:
+        target = input_fn("Path to your .htaccess file [./.htaccess]: ").strip() or "./.htaccess"
+        choice = input_fn("What should I do? [1] Install  [2] Check status  [3] Remove  (default 1): ").strip() or "1"
+        if choice == "2":
+            st = status(target)
+            print_fn(f"target: {target}")
+            print_fn(f"exists: {st['exists']}  installed: {st['installed']}  version: {st['version']}")
+            if st.get("malformed"):
+                print_fn(f"MALFORMED: {st['malformed']}")
+            for w in st["warnings"]:
+                print_fn(f"WARNING: {w}")
+            return 0
+        if choice == "3":
+            print_fn(remove(target, apply=False)["plan"])
+            if input_fn("Apply removal? [y/N]: ").strip().lower() == "y":
+                print_fn(remove(target, apply=True)["plan"])
+            else:
+                print_fn("No changes made.")
+            return 0
+        if choice == "1":
+            print_fn(install(target, apply=False))
+            if input_fn("Apply? [y/N]: ").strip().lower() == "y":
+                print_fn(install(target, apply=True))
+            else:
+                print_fn("No changes made. Re-run and answer y when you are ready.")
+            return 0
+        print_fn("Unknown choice; no changes made.")
+        return 1
+    except InstallError as exc:
+        print_fn(f"error: {exc}")
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print_fn("input closed; no changes made.")
+        return 1
+
+
 def main(argv=None):
+    args_list = list(sys.argv[1:]) if argv is None else list(argv)
+    if not args_list:
+        return run_interactive()
     parser = argparse.ArgumentParser(description="Safe NaaB Gate .htaccess block installer")
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("install", "remove", "status"):
@@ -308,7 +355,7 @@ def main(argv=None):
         p.add_argument("--target", required=True, help="path to the .htaccess file")
         if name in ("install", "remove"):
             p.add_argument("--yes", action="store_true", help="actually modify the file (default: dry-run plan)")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(args_list)
     try:
         if args.command == "status":
             st = status(args.target)
