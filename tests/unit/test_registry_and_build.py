@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "tests" / "integration"))
 import build as build_mod  # noqa: E402
 import check_links as links_mod  # noqa: E402
 import install as install_mod  # noqa: E402
+import package_release as pkg_mod  # noqa: E402
 
 
 class RegistryTests(unittest.TestCase):
@@ -43,6 +44,17 @@ class RegistryTests(unittest.TestCase):
                 mutate(data["rules"][0])
                 errors = build_mod.validate(data)
                 self.assertTrue(errors, label)
+
+    def test_validate_rejects_bad_registry_version(self):
+        # registry_version lands verbatim in generated marker lines; a value
+        # with whitespace/newlines would corrupt or inject config lines.
+        import copy
+        for bad in ["1.0.0\n# END NAAB GATE x", "1.0", "v1.0.0", "1.0.0 ", ""]:
+            with self.subTest(version=bad):
+                data = copy.deepcopy(self.data)
+                data["registry_version"] = bad
+                errors = build_mod.validate(data)
+                self.assertTrue(any("registry_version" in e for e in errors), errors)
 
     def test_unique_ids_and_counts(self):
         rules = self.data["rules"]
@@ -377,6 +389,24 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse(st["installed"])
             self.assertIn("BOM", st["malformed"] or "")
 
+    def test_mixed_line_endings_refused_fail_closed(self):
+        # Final-audit finding: a file mixing LF/CRLF (or lone CR) cannot be
+        # round-tripped byte-exactly, so install/remove must refuse without
+        # modifying the file or creating a backup.
+        for original in (b"# WP\nRewriteEngine On\r\n", b"# WP\rRewriteEngine On\r"):
+            with self.subTest(original=original[:12]):
+                with tempfile.TemporaryDirectory() as td:
+                    target = pathlib.Path(td) / ".htaccess"
+                    target.write_bytes(original)
+                    with self.assertRaises(install_mod.InstallError):
+                        install_mod.install(target, apply=True)
+                    with self.assertRaises(install_mod.InstallError):
+                        install_mod.remove(target, apply=True)
+                    self.assertEqual(target.read_bytes(), original)
+                    self.assertEqual(list(pathlib.Path(td).glob("*.naabgate-backup-*")), [])
+                    st = install_mod.status(target)
+                    self.assertIn("mixes line endings", st["malformed"] or "")
+
     def test_missing_companion_fails_build(self):
         # Audit rc1 P2: build/--check must fail closed when a required
         # companion source is missing (no stale dist artifact accepted).
@@ -402,6 +432,21 @@ class InstallerTests(unittest.TestCase):
             raw = target.read_bytes()
             self.assertIn(b"\r\n", raw)
             self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+
+
+class ReleasePackageTests(unittest.TestCase):
+    def test_package_files_exist_and_cover_user_docs(self):
+        # Final-audit finding: the release archive once shipped without the
+        # Nginx configs, and later without the simple guides / Nginx user
+        # docs. Every listed source must exist, and the beginner + Nginx
+        # guides linked from the README must be in the archive.
+        for rel in pkg_mod.PACKAGE_FILES:
+            self.assertTrue((ROOT / rel).exists(), rel)
+            self.assertFalse(pkg_mod.has_symlink_component(rel), rel)
+        for rel in ("docs/en/simple-guide.md", "docs/en/nginx.md",
+                    "docs/fa/simple-guide.md", "docs/fa/nginx.md",
+                    "dist/nginx/naab-gate-maps.conf"):
+            self.assertIn(rel, pkg_mod.PACKAGE_FILES)
 
 
 if __name__ == "__main__":

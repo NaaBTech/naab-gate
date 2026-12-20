@@ -46,6 +46,8 @@ PACKAGE_FILES = [
     "docs/en/logging.md",
     "docs/en/performance.md",
     "docs/en/advanced.md",
+    "docs/en/simple-guide.md",
+    "docs/en/nginx.md",
     "docs/fa/README.md",
     "docs/fa/installation.md",
     "docs/fa/configuration.md",
@@ -58,6 +60,8 @@ PACKAGE_FILES = [
     "docs/fa/performance.md",
     "docs/fa/updating-and-removal.md",
     "docs/fa/compatibility.md",
+    "docs/fa/simple-guide.md",
+    "docs/fa/nginx.md",
 ]
 
 
@@ -70,6 +74,19 @@ def archive_name():
     return f"naab-gate-{version()}-apache.zip"
 
 
+def has_symlink_component(rel):
+    """True if any component of ROOT/rel (relative to ROOT) is a symlink.
+
+    Release sources must be plain files: archiving through a symlink could
+    silently ship content outside the repository tree."""
+    cur = ROOT
+    for part in pathlib.PurePosixPath(rel).parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return True
+    return False
+
+
 def build(output_dir):
     output_dir = pathlib.Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -77,13 +94,21 @@ def build(output_dir):
     missing = [f for f in PACKAGE_FILES if not (ROOT / f).exists()]
     if missing:
         raise SystemExit(f"package sources missing: {missing}")
+    symlinked = [f for f in PACKAGE_FILES if has_symlink_component(f)]
+    if symlinked:
+        raise SystemExit(f"package sources must not be symlinks (refusing to archive through them): {symlinked}")
     zip_path = output_dir / archive_name()
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for rel in PACKAGE_FILES:
             info = zipfile.ZipInfo(f"{prefix}/{rel}", date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
+            # Fixed creator system (Unix) so archives are byte-stable across
+            # Windows/Linux builders; external_attr carries the Unix mode.
+            info.create_system = 3
             info.external_attr = 0o644 << 16
-            zf.writestr(info, (ROOT / rel).read_bytes())
+            # Normalize CRLF -> LF: Windows checkouts may use CRLF, and the
+            # archive must be byte-identical no matter which OS builds it.
+            zf.writestr(info, (ROOT / rel).read_bytes().replace(b"\r\n", b"\n"))
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     sums_path = output_dir / "SHA256SUMS"
     sums_path.write_text(f"{digest}  {archive_name()}\n", encoding="utf-8")

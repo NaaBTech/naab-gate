@@ -8,7 +8,9 @@ Principles:
   - Dry-run by default: `install` without --yes only prints the plan.
   - A timestamped backup copy is created before any modification.
   - Duplicate installation is refused.
-  - Original line endings (CRLF vs LF) are preserved.
+  - Original line endings (CRLF vs LF) are preserved. A file mixing LF,
+    CRLF, or lone CR endings is refused fail-closed (normalizing it would
+    rewrite lines outside the block and break the byte-exact round-trip).
   - A leading UTF-8 BOM is refused (fail closed): Apache itself rejects
     BOM-prefixed .htaccess files with HTTP 500 ("Invalid command"), so
     preserving the BOM cannot produce a working configuration. Remove the
@@ -79,7 +81,14 @@ def _read(target):
             ".htaccess files (HTTP 500, 'Invalid command'), so automatic "
             "installation is refused and the file is unchanged. Remove the BOM "
             "in a text editor (save as UTF-8 without BOM), then re-run.")
-    eol = "\r\n" if b"\r\n" in raw else "\n"
+    crlf_count = raw.count(b"\r\n")
+    if (crlf_count and raw.count(b"\n") != crlf_count) or b"\r" in raw.replace(b"\r\n", b""):
+        raise InstallError(
+            f"{target} mixes line endings (LF/CRLF/CR). Automatic install/remove "
+            "would rewrite lines outside the NaaB Gate block, so it is refused "
+            "and the file is unchanged. Normalize the file to a single line-ending "
+            "style in an editor (UTF-8 without BOM), then re-run.")
+    eol = "\r\n" if crlf_count else "\n"
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -237,7 +246,12 @@ def status(target):
 
 
 def _core_block_text():
-    return CORE_BLOCK_SOURCE.read_text(encoding="utf-8").replace("\r\n", "\n")
+    try:
+        return CORE_BLOCK_SOURCE.read_text(encoding="utf-8").replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise InstallError(
+            f"cannot read the NaaB Gate core block source {CORE_BLOCK_SOURCE}: {exc}. "
+            "Run the installer from a complete NaaB Gate installation/release archive.") from exc
 
 
 def install(target, apply=False):
