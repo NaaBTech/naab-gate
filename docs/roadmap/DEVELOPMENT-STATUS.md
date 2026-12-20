@@ -8,15 +8,15 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 | Release tag | `v0.1.0-rc.2` → annotated tag object `751aa24…`, target commit `836cf599d0ee9d3634dc930139009f0e51574770` |
 | GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v0.1.0-rc.2 (Pre-release, private repo; assets: `naab-gate-0.1.0-rc.2-apache.zip` sha256 `6d180180c08808e6b5fe0e11037a81ddc285d34eafbb2cda98ef7e5407b3a0cb`, `SHA256SUMS`) |
 | Main commit (at release) | `836cf599d0ee9d3634dc930139009f0e51574770` (merge of PR #1; parents `e12777f` + `a42dce6`) — **the tagged rc.2 commit** |
-| Current main HEAD | `b197b872827b19c16e347145a9191b18630803b0` (merge of PR #2; parents `836cf59` + `4834bbd`) |
-| Active development branch | `qa/status-update-rc2` (this status update; based on `main` @ `b197b87`) |
+| Current main HEAD | `6727e6f5aa2dbaf8b086d0fc65e01db772af6ae8` (merge of PR #8) — superseded on this branch by the deep-audit fixes commit |
+| Active development branch | `qa/deep-audit-fixes` (based on `main` @ `6727e6f`) |
 | Default branch | `main` (repository remains **PRIVATE**) |
-| Latest verified CI runs | main push `50270219101` success @ `b197b87`; PR #2 run `50270033777` success @ `4834bbd`; main push `50267751086` success @ `836cf59`; PR #1 runs `50261872716`/`50261834912` success @ `a42dce6` |
+| Latest verified CI runs | main push `50319378256` success @ `6727e6f`; main push `50270219101` success @ `b197b87`; PR #2 run `50270033777` success @ `4834bbd` |
 
 ## Verification baseline (exact values)
 
 - Build consistency: PASS (`python scripts/build.py --check`, 32 rules)
-- Unit tests: 17/17 PASS
+- Unit tests: 21/21 PASS
 - Apache integration: 258/258 PASS — Apache 2.4.72 (Win64, local) and Apache 2.4.68 (Linux CI)
 - WordPress staging: WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed false positives
 - WooCommerce: 11.4.1 — shop/cart/checkout (COD test gateway)/registration/REST/webhook/admin all PASS in staging
@@ -49,9 +49,11 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 - [x] `qa/1.0.0-browser-editing-backup`: browser title typing + Save draft (REST-verified),
       UpdraftPlus backup polling/resumption (completion not observed) — merged via PR #7 (`9a09d95`).
 - [x] `qa/1.0.0-deep-browser-upgrade`: deep block-content browser editing, ZIP update-transaction
-      completion evidence, Wordfence scan stepping, UpdraftPlus backup progression — merged via PR #7 (`9a09d95`).
-- [ ] `qa/nginx-edition`: generated Nginx maps/server edition from the canonical registry,
-      real-Nginx suite (238 checks), CI job, EN/FA docs + ADR — this branch, pending PR CI + merge.
+      completion evidence, Wordfence scan stepping, UpdraftPlus backup progression — merged via PR #8 (`6727e6f`).
+- [x] `qa/nginx-edition`: generated Nginx maps/server edition from the canonical registry,
+      real-Nginx suite (238 checks), CI job, EN/FA docs + ADR — merged via PR #9 (`18a0c85`).
+- [ ] `qa/deep-audit-fixes`: full-project deep audit fixes (installer OSError handling,
+      registry config-injection validation, link-checker target parsing, stale counts) — this branch, pending PR CI + merge.
 
 ## Blocked milestones
 

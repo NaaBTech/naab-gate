@@ -10,7 +10,7 @@ block generated from a tested rule registry. Built for personal and business web
 WordPress, PHP applications, shared hosting, and VPS/dedicated servers.
 
 **Status:** `0.1.0-rc.2` release candidate (**untagged and unpublished pending owner
-approval**). Verified results: build consistency **PASS**; unit tests **17/17**; Apache
+approval**). Verified results: build consistency **PASS**; unit tests **21/21**; Apache
 integration **258/258** (Apache 2.4.72 locally and Apache 2.4.68 on Linux); Linux GitHub
 Actions **successful** for this candidate (compatibility/documentation work is on the
 `qa/0.1.0-rc.2-compatibility` branch). WordPress 7.2 and WooCommerce 11.4.1 staging

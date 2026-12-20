@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests" / "integration"))
 
 import build as build_mod  # noqa: E402
+import check_links as links_mod  # noqa: E402
 import install as install_mod  # noqa: E402
 
 
@@ -26,6 +27,22 @@ class RegistryTests(unittest.TestCase):
 
     def test_registry_validation_passes(self):
         self.assertEqual(build_mod.validate(self.data), [])
+
+    def test_validate_rejects_config_injection(self):
+        # Patterns/names flow into generated Apache/Nginx config lines;
+        # newlines/quotes must be rejected at registry validation time.
+        import copy
+        for mutate, label in [
+            (lambda r: r.update(pattern="x\nRewriteRule evil"), "newline in pattern"),
+            (lambda r: r.update(pattern='x"quoted"'), "double-quote in pattern"),
+            (lambda r: r.update(name="Bad\nName"), "newline in name"),
+            (lambda r: r.update(id="BAD-1"), "malformed id"),
+        ]:
+            with self.subTest(label=label):
+                data = copy.deepcopy(self.data)
+                mutate(data["rules"][0])
+                errors = build_mod.validate(data)
+                self.assertTrue(errors, label)
 
     def test_unique_ids_and_counts(self):
         rules = self.data["rules"]
@@ -132,6 +149,13 @@ class NginxDistTests(unittest.TestCase):
         self.assertEqual(active, [])
 
 
+class CheckLinksTests(unittest.TestCase):
+    def test_extract_targets_titles_and_angles(self):
+        text = '[a](docs/x.md "Title") [b](<docs/y.md>) [c](https://example.com) [d](#anchor)'
+        self.assertEqual(links_mod.extract_targets(text),
+                         ["docs/x.md", "docs/y.md", "https://example.com", "#anchor"])
+
+
 class InstallerTests(unittest.TestCase):
     def _write(self, directory, content):
         target = pathlib.Path(directory) / ".htaccess"
@@ -161,6 +185,16 @@ class InstallerTests(unittest.TestCase):
             restored = target.read_text(encoding="utf-8")
             self.assertNotIn("NAAB GATE", restored)
             self.assertEqual(restored, original)  # byte-for-byte round-trip
+
+    def test_directory_target_raises_install_error(self):
+        # OSError from read/write/backup must surface as InstallError,
+        # not a raw traceback (deep-audit fix).
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(install_mod.InstallError):
+                install_mod.install(td, apply=True)
+            st = install_mod.status(td)
+            self.assertFalse(st["installed"])
+            self.assertIn("cannot read", st["malformed"] or "")
 
     def test_malformed_markers_refused(self):
         # Audit rc1 P1 + rc2: every ambiguous marker structure must refuse

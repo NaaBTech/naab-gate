@@ -66,11 +66,18 @@ def validate(data):
             errors.append(f"{rid}: bad apache_match {rule.get('apache_match')!r}")
         if rule.get("apache_match") == "rule_pattern" and rule.get("target") != "REQUEST_URI":
             errors.append(f"{rid}: apache_match=rule_pattern requires target REQUEST_URI")
+        if not re.fullmatch(r"NG-\d{3,}", rid):
+            errors.append(f"{rid}: malformed rule ID (expected NG-<number>)")
+        for text_field in ("name",):
+            if any(ch in str(rule.get(text_field, "")) for ch in "\r\n"):
+                errors.append(f"{rid}: {text_field} contains a newline (generated-config injection hazard)")
         pattern = rule.get("pattern", "")
         if " " in pattern:
             errors.append(f"{rid}: pattern contains a literal space (Apache config token would break)")
         if "#" in pattern:
             errors.append(f"{rid}: pattern contains '#' (config comment/deimiter hazard)")
+        if any(ch in pattern for ch in "\r\n\""):
+            errors.append(f"{rid}: pattern contains newline/carriage-return/double-quote (generated-config injection hazard)")
         expected_env = "NAAB_GATE_EXCLUDE_" + rid.replace("-", "")
         if rid.startswith("NG-") and rule.get("exclusion_env") != expected_env:
             errors.append(f"{rid}: exclusion_env should be {expected_env}")
