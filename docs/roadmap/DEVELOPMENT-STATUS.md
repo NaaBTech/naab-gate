@@ -4,14 +4,14 @@ _Last updated: 2026-12-20 (1.0.0 stable release session). Verify hashes/runs liv
 
 | Field | Value |
 |---|---|
-| Current version | `1.0.0` (stable; prepared on `release/1.0.0`, tag target = forthcoming merge commit on `main`) |
-| Release tag | `v0.1.0-rc.2` → annotated tag object `751aa24…`, target commit `836cf599d0ee9d3634dc930139009f0e51574770` |
-| GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v0.1.0-rc.2 (Pre-release, private repo; assets: `naab-gate-0.1.0-rc.2-apache.zip` sha256 `6d180180c08808e6b5fe0e11037a81ddc285d34eafbb2cda98ef7e5407b3a0cb`, `SHA256SUMS`) |
+| Current version | `1.0.0` (stable, published: tag `v1.0.0` + private GitHub Release) |
+| Release tag | `v1.0.0` → annotated tag object `cb73333…`, target commit `3dac636c9f45928f93af615ec37a4cf143273f59` (rc.2 tag `v0.1.0-rc.2` → `836cf59…` also preserved) |
+| GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v1.0.0 (stable Release, private repo; assets: `naab-gate-1.0.0-apache.zip` sha256 `2f638b7e3bd8d77dd09a6be9e9340608ed0641932bd95f8590142e458132a4f1`, `SHA256SUMS` — re-uploaded with Nginx files included, download-verified) |
 | Main commit (at release) | `836cf599d0ee9d3634dc930139009f0e51574770` (merge of PR #1; parents `e12777f` + `a42dce6`) — **the tagged rc.2 commit** |
-| Current main HEAD | `c4364f54fbbafba237840e5bc547d0eba66a7d67` (merge of PR #11) — superseded on this release branch by the 1.0.0 version-alignment commits |
-| Active development branch | `release/1.0.0` (based on `main` @ `c4364f5`) |
+| Current main HEAD | `3dac636c9f45928f93af615ec37a4cf143273f59` (merge of PR #12, the tagged 1.0.0 commit) — superseded on this branch by the package-fix commit |
+| Active development branch | `qa/fix-release-package-nginx` (based on `main` @ `3dac636`) |
 | Default branch | `main` (repository remains **PRIVATE**) |
-| Latest verified CI runs | main push `50659971864` success @ `c4364f5`; main push `50319378256` success @ `6727e6f`; PR #11 run `50659849634` success @ `d5e0c7f` |
+| Latest verified CI runs | main push `50661108800` success @ `3dac636`; PR #12 run `50660866147` success @ `c54826a`; main push `50659971864` success @ `c4364f5` |
 
 ## Verification baseline (exact values)
 
@@ -56,7 +56,8 @@ _Last updated: 2026-12-20 (1.0.0 stable release session). Verify hashes/runs liv
 - [x] `qa/deep-audit-fixes`: full-project deep audit fixes (installer OSError handling,
       registry config-injection validation, link-checker target parsing, stale counts) — merged via PR #10 (`2a0d75f`).
 - [x] `qa/simple-ux`: interactive installer mode, EN/FA simple guides, README simplest-path box — merged via PR #11 (`c4364f5`).
-- [ ] `release/1.0.0`: stable version alignment (registry/dist/docs), full verification, tag + GitHub Release — this branch, pending PR CI + merge + tag/release.
+- [x] `release/1.0.0`: stable version alignment, full verification, tag + GitHub Release — merged via PR #12 (`3dac636`), tagged `v1.0.0`, published (assets download-verified).
+- [ ] `qa/fix-release-package-nginx`: include dist/nginx files in the release package file list (post-release asset correction, re-uploaded + download-verified) — this branch, pending PR CI + merge.
 
 ## Blocked milestones
 
