@@ -25,10 +25,13 @@ jobs:
         run: python scripts/check_links.py
       - name: Release packaging validation
         run: python scripts/package_release.py --verify --output-dir dist-release
-      - name: Install Apache httpd
+      - name: Install Apache httpd and Nginx
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2 nginx
           apache2 -v
+          nginx -v
       - name: Integration tests against real Apache
         run: python tests/integration/run_apache_tests.py --binary /usr/sbin/apache2
+      - name: Integration tests against real Nginx
+        run: python tests/integration/run_nginx_tests.py --binary /usr/sbin/nginx

@@ -66,6 +66,7 @@ percent; reproduced by `python tests/performance/bench.py`.
 | WordPress | [docs/en/wordpress.md](docs/en/wordpress.md) | [docs/fa/wordpress.md](docs/fa/wordpress.md) |
 | Hardening & headers | [docs/en/hardening-and-headers.md](docs/en/hardening-and-headers.md) | [docs/fa/hardening.md](docs/fa/hardening.md) |
 | Advanced (server config) | [docs/en/advanced.md](docs/en/advanced.md) | — |
+| Nginx edition | [docs/en/nginx.md](docs/en/nginx.md) | [docs/fa/nginx.md](docs/fa/nginx.md) |
 | Updating & removal | [docs/en/updating-and-removal.md](docs/en/updating-and-removal.md) | [docs/fa/updating-and-removal.md](docs/fa/updating-and-removal.md) |
 | Research & architecture | [docs/research/competitive-analysis.md](docs/research/competitive-analysis.md) · [ADR](docs/architecture/architecture-decision-record.md) | — |
 

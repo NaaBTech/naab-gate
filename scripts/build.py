@@ -137,9 +137,74 @@ def render_block(rules, version, optional):
     return "\n".join(lines) + "\n"
 
 
+NGINX_DIR = ROOT / "dist" / "nginx"
+
+# Registry target -> nginx variable. REQUEST_URI and THE_REQUEST both map to
+# $request_uri (raw, undecoded request target incl. query string) except
+# rule_pattern rules (NG-027), which match the normalized path only ($uri).
+NGINX_TARGET_VARS = {
+    "QUERY_STRING": "$args",
+    "REQUEST_URI": "$request_uri",
+    "THE_REQUEST": "$request_uri",
+    "HTTP_COOKIE": "$http_cookie",
+    "REQUEST_METHOD": "$request_method",
+    "HTTP_USER_AGENT": "$http_user_agent",
+    "HTTP_REFERER": "$http_referer",
+}
+
+
+def _nginx_var(rule):
+    if rule.get("apache_match") == "rule_pattern":
+        return "$uri"
+    return NGINX_TARGET_VARS[rule["target"]]
+
+
+def _nginx_id_var(rule):
+    return "$naab_" + rule["id"].replace("-", "").lower()
+
+
+def render_nginx_maps(rules, version, optional):
+    title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
+    lines = [
+        f"# BEGIN NAAB GATE {version} [NGINX MAPS: {title}]",
+        "# NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech",
+        "# Include in the http {} context. Generated from rules/registry/rules.json;",
+        "# do not edit by hand (re-run python scripts/build.py).",
+        "# Each map yields the rule ID when its pattern matches, else empty.",
+        "",
+    ]
+    for rule in rules:
+        lines.append(f"# {rule['id']} {rule['name']} [{rule['severity']}/{rule['confidence']}]")
+        lines.append(f"map {_nginx_var(rule)} {_nginx_id_var(rule)} {{")
+        lines.append(f'    "~*{rule["pattern"]}" "{rule["id"]}";')
+        lines.append('    default "";')
+        lines.append("}")
+        lines.append("")
+    lines.append(f"# END NAAB GATE {version}")
+    return "\n".join(lines) + "\n"
+
+
+def render_nginx_server(rules, version, optional):
+    title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
+    lines = [
+        f"# BEGIN NAAB GATE {version} [NGINX SERVER: {title}]",
+        "# Include inside server {} (evaluated in rewrite phase, before locations).",
+        "# Comment out a rule's if-block (and its map) to exclude that single rule;",
+        "# regeneration restores it. Log $naab_rule to attribute blocks (see docs/en/nginx.md).",
+        "",
+    ]
+    for rule in rules:
+        lines.append(f"# {rule['id']} ({_nginx_var(rule)})")
+        lines.append(f"if ({_nginx_id_var(rule)}) {{ set $naab_rule {rule['id']}; return 403; }}")
+        lines.append("")
+    lines.append(f"# END NAAB GATE {version}")
+    return "\n".join(lines) + "\n"
+
+
 COMPANIONS = [
-    ("rules/apache/hardening.htaccess", "hardening.htaccess.optional"),
-    ("rules/profiles/wordpress.htaccess", "wordpress.htaccess.optional"),
+    ("rules/apache/hardening.htaccess", DIST / "hardening.htaccess.optional"),
+    ("rules/profiles/wordpress.htaccess", DIST / "wordpress.htaccess.optional"),
+    ("rules/nginx/hardening.conf", NGINX_DIR / "naab-gate-hardening.conf"),
 ]
 
 
@@ -167,6 +232,10 @@ def main():
     outputs = {
         DIST / ".htaccess": render_block(core, version, optional=False),
         DIST / "bots.htaccess.optional": render_block(bots, version, optional=True),
+        NGINX_DIR / "naab-gate-maps.conf": render_nginx_maps(core, version, optional=False),
+        NGINX_DIR / "naab-gate-server.conf": render_nginx_server(core, version, optional=False),
+        NGINX_DIR / "naab-gate-bots-maps.conf": render_nginx_maps(bots, version, optional=True),
+        NGINX_DIR / "naab-gate-bots-server.conf": render_nginx_server(bots, version, optional=True),
     }
     # Verbatim-copied companions (not registry-generated). Required inputs:
     # a missing companion fails the build/check closed (audit P2) instead of
@@ -177,10 +246,11 @@ def main():
         for src in missing:
             print(" -", src)
         return 1
-    for src, dst_name in companion_sources():
-        outputs[DIST / dst_name] = src.read_text(encoding="utf-8")
+    for src, dst_path in companion_sources():
+        outputs[dst_path] = src.read_text(encoding="utf-8")
 
     DIST.mkdir(parents=True, exist_ok=True)
+    NGINX_DIR.mkdir(parents=True, exist_ok=True)
     changed = []
     for path, content in outputs.items():
         # LF line endings for Apache portability on Linux shared hosting.
@@ -192,6 +262,7 @@ def main():
         else:
             if not path.exists() or path.read_text(encoding="utf-8").replace("\r\n", "\n") != content:
                 changed.append(str(path))
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content.encode("utf-8"))
     if check_only and changed:
         print("--check FAILED: generated files out of date:")

@@ -48,8 +48,10 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
       merged via PR #5 (`2f5bdb5`).
 - [x] `qa/1.0.0-browser-editing-backup`: browser title typing + Save draft (REST-verified),
       UpdraftPlus backup polling/resumption (completion not observed) — merged via PR #7 (`9a09d95`).
-- [ ] `qa/1.0.0-deep-browser-upgrade`: deep block-content browser editing, ZIP update-transaction
-      completion evidence, Wordfence scan stepping, UpdraftPlus backup progression — this branch, pending PR CI + merge.
+- [x] `qa/1.0.0-deep-browser-upgrade`: deep block-content browser editing, ZIP update-transaction
+      completion evidence, Wordfence scan stepping, UpdraftPlus backup progression — merged via PR #7 (`9a09d95`).
+- [ ] `qa/nginx-edition`: generated Nginx maps/server edition from the canonical registry,
+      real-Nginx suite (238 checks), CI job, EN/FA docs + ADR — this branch, pending PR CI + merge.
 
 ## Blocked milestones
 

@@ -94,6 +94,44 @@ class DistTests(unittest.TestCase):
                 self.assertIn(r["id"], blocked_names, f"no Apache fixture for {r['id']}")
 
 
+class NginxDistTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = build_mod.load_registry()
+        cls.maps = (ROOT / "dist" / "nginx" / "naab-gate-maps.conf").read_text(encoding="utf-8")
+        cls.server = (ROOT / "dist" / "nginx" / "naab-gate-server.conf").read_text(encoding="utf-8")
+        cls.bots_maps = (ROOT / "dist" / "nginx" / "naab-gate-bots-maps.conf").read_text(encoding="utf-8")
+        cls.bots_server = (ROOT / "dist" / "nginx" / "naab-gate-bots-server.conf").read_text(encoding="utf-8")
+
+    def test_core_rules_once_in_maps_and_server(self):
+        for r in self.data["rules"]:
+            if r["module"] == "core" and r["default_enabled"]:
+                self.assertEqual(self.maps.count(f'"{r["id"]}"'), 1, r["id"])
+                self.assertEqual(self.server.count(f"set $naab_rule {r['id']};"), 1, r["id"])
+                self.assertNotIn(f'"{r["id"]}"', self.bots_maps, r["id"])
+
+    def test_bots_rules_only_in_bots_files(self):
+        for r in self.data["rules"]:
+            if r["module"] == "bots":
+                self.assertEqual(self.bots_maps.count(f'"{r["id"]}"'), 1, r["id"])
+                self.assertEqual(self.bots_server.count(f"set $naab_rule {r['id']};"), 1, r["id"])
+                self.assertNotIn(f'"{r["id"]}"', self.maps, r["id"])
+
+    def test_no_apache_syntax_in_nginx_files(self):
+        for text in (self.maps, self.server, self.bots_maps, self.bots_server):
+            self.assertNotIn("RewriteCond", text)
+            self.assertNotIn("%{", text)
+
+    def test_hardening_snippet_exists(self):
+        hardening = (ROOT / "dist" / "nginx" / "naab-gate-hardening.conf").read_text(encoding="utf-8")
+        self.assertIn("location ~*", hardening)
+        self.assertIn("X-Content-Type-Options", hardening)
+        # HSTS must not be active by default in the snippet either.
+        active = [ln.strip() for ln in hardening.splitlines()
+                  if "Strict-Transport-Security" in ln and not ln.strip().startswith("#")]
+        self.assertEqual(active, [])
+
+
 class InstallerTests(unittest.TestCase):
     def _write(self, directory, content):
         target = pathlib.Path(directory) / ".htaccess"
@@ -274,7 +312,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(build_mod.missing_companions(), [])
         with tempfile.TemporaryDirectory() as td:
             fake_root = pathlib.Path(td)
-            self.assertEqual(len(build_mod.missing_companions(fake_root)), 2)
+            self.assertEqual(len(build_mod.missing_companions(fake_root)), len(build_mod.COMPANIONS))
             dest = fake_root / "repo"
             shutil.copytree(
                 ROOT, dest,
