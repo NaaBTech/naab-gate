@@ -52,8 +52,9 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
       completion evidence, Wordfence scan stepping, UpdraftPlus backup progression — merged via PR #8 (`6727e6f`).
 - [x] `qa/nginx-edition`: generated Nginx maps/server edition from the canonical registry,
       real-Nginx suite (238 checks), CI job, EN/FA docs + ADR — merged via PR #9 (`18a0c85`).
-- [ ] `qa/deep-audit-fixes`: full-project deep audit fixes (installer OSError handling,
-      registry config-injection validation, link-checker target parsing, stale counts) — this branch, pending PR CI + merge.
+- [x] `qa/deep-audit-fixes`: full-project deep audit fixes (installer OSError handling,
+      registry config-injection validation, link-checker target parsing, stale counts) — merged via PR #10 (`2a0d75f`).
+- [ ] `qa/simple-ux`: interactive installer mode, EN/FA simple guides, README simplest-path box — this branch, pending PR CI + merge.
 
 ## Blocked milestones
 

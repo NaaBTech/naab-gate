@@ -32,6 +32,12 @@ curl -o /dev/null -w "%{http_code}\n" "https://YOUR-SITE/?id=1%20UNION%20SELECT%
 curl -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/.env                               # 403
 ```
 
+**Simplest path (no shell needed):** back up `.htaccess`, paste the whole
+`dist/apache/.htaccess` at the top of your site's `.htaccess`, done — ignore all
+`.optional` files. Full beginner walkthrough (EN/FA):
+[docs/en/simple-guide.md](docs/en/simple-guide.md) ·
+[docs/fa/simple-guide.md](docs/fa/simple-guide.md)
+
 Manual install, updating, and rollback: [docs/en/installation.md](docs/en/installation.md).
 
 ## What it does / does not do
@@ -56,6 +62,7 @@ percent; reproduced by `python tests/performance/bench.py`.
 
 | Topic | English | فارسی |
 |---|---|---|
+| Simple guide (start here) | [docs/en/simple-guide.md](docs/en/simple-guide.md) | [docs/fa/simple-guide.md](docs/fa/simple-guide.md) |
 | Installation | [docs/en/installation.md](docs/en/installation.md) | [docs/fa/installation.md](docs/fa/installation.md) |
 | Configuration & exclusions | [docs/en/configuration.md](docs/en/configuration.md) | [docs/fa/configuration.md](docs/fa/configuration.md) |
 | Limitations | [docs/en/limitations.md](docs/en/limitations.md) | [docs/fa/limitations.md](docs/fa/limitations.md) |
