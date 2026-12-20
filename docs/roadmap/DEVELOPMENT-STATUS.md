@@ -1,23 +1,24 @@
 # Development Status
 
-_Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live before acting._
+_Last updated: 2026-12-20 (1.0.0 stable release session). Verify hashes/runs live before acting._
 
 | Field | Value |
 |---|---|
-| Current version | `0.1.0-rc.2` (published Pre-release, untagged→tagged `v0.1.0-rc.2`) |
+| Current version | `1.0.0` (stable; prepared on `release/1.0.0`, tag target = forthcoming merge commit on `main`) |
 | Release tag | `v0.1.0-rc.2` → annotated tag object `751aa24…`, target commit `836cf599d0ee9d3634dc930139009f0e51574770` |
 | GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v0.1.0-rc.2 (Pre-release, private repo; assets: `naab-gate-0.1.0-rc.2-apache.zip` sha256 `6d180180c08808e6b5fe0e11037a81ddc285d34eafbb2cda98ef7e5407b3a0cb`, `SHA256SUMS`) |
 | Main commit (at release) | `836cf599d0ee9d3634dc930139009f0e51574770` (merge of PR #1; parents `e12777f` + `a42dce6`) — **the tagged rc.2 commit** |
-| Current main HEAD | `6727e6f5aa2dbaf8b086d0fc65e01db772af6ae8` (merge of PR #8) — superseded on this branch by the deep-audit fixes commit |
-| Active development branch | `qa/deep-audit-fixes` (based on `main` @ `6727e6f`) |
+| Current main HEAD | `c4364f54fbbafba237840e5bc547d0eba66a7d67` (merge of PR #11) — superseded on this release branch by the 1.0.0 version-alignment commits |
+| Active development branch | `release/1.0.0` (based on `main` @ `c4364f5`) |
 | Default branch | `main` (repository remains **PRIVATE**) |
-| Latest verified CI runs | main push `50319378256` success @ `6727e6f`; main push `50270219101` success @ `b197b87`; PR #2 run `50270033777` success @ `4834bbd` |
+| Latest verified CI runs | main push `50659971864` success @ `c4364f5`; main push `50319378256` success @ `6727e6f`; PR #11 run `50659849634` success @ `d5e0c7f` |
 
 ## Verification baseline (exact values)
 
 - Build consistency: PASS (`python scripts/build.py --check`, 32 rules)
 - Unit tests: 27/27 PASS
 - Apache integration: 258/258 PASS — Apache 2.4.72 (Win64, local) and Apache 2.4.68 (Linux CI)
+- Nginx integration: 238/238 PASS — Nginx 1.31.11 (Windows, local) and Linux CI job
 - WordPress staging: WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed false positives
 - WooCommerce: 11.4.1 — shop/cart/checkout (COD test gateway)/registration/REST/webhook/admin all PASS in staging
 - Release asset: downloaded post-publish, checksum MATCH, extracted installer install/status/remove byte-exact PASS
@@ -54,7 +55,8 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
       real-Nginx suite (238 checks), CI job, EN/FA docs + ADR — merged via PR #9 (`18a0c85`).
 - [x] `qa/deep-audit-fixes`: full-project deep audit fixes (installer OSError handling,
       registry config-injection validation, link-checker target parsing, stale counts) — merged via PR #10 (`2a0d75f`).
-- [ ] `qa/simple-ux`: interactive installer mode, EN/FA simple guides, README simplest-path box — this branch, pending PR CI + merge.
+- [x] `qa/simple-ux`: interactive installer mode, EN/FA simple guides, README simplest-path box — merged via PR #11 (`c4364f5`).
+- [ ] `release/1.0.0`: stable version alignment (registry/dist/docs), full verification, tag + GitHub Release — this branch, pending PR CI + merge + tag/release.
 
 ## Blocked milestones
 
@@ -63,8 +65,8 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 
 ## Next highest-priority task
 
-Deep block-content browser composition, WP Super Cache settings-save transaction, UpdraftPlus
-backup completion, and Wordfence scan completion (see PROJECT-ROADMAP.md). 
+After 1.0.0 publishes: deep block-content browser composition, WP Super Cache settings-save
+transaction, UpdraftPlus backup completion, and Wordfence scan completion (see PROJECT-ROADMAP.md). 
 
 ## Outstanding release gates for 1.0.0
 

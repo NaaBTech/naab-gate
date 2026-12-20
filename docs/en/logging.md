@@ -48,4 +48,4 @@ forbids or it doesn't. The safe diagnostic workflow is:
 3. Advanced log format (above) to watch real traffic for a day before/after tuning.
 
 (Permanent detection-only evaluation belongs to the future Advanced/server-config edition,
-where SetEnvIf-based detection can log without denying; it is not shipped in 0.1.0-rc.2.)
+where SetEnvIf-based detection can log without denying; it is not shipped in 1.0.0.)
