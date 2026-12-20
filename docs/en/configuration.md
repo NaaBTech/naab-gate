@@ -1,7 +1,7 @@
 # Configuration
 
 NaaB Gate's core has no configuration file and no runtime dependencies. Configuration happens
-in your `.htaccess`, **before** the `# BEGIN NaaB GATE` block, using three mechanisms:
+in your `.htaccess`, **before** the `# BEGIN NAAB GATE` block, using three mechanisms:
 optional modules, per-rule exclusions, and the emergency off-switch.
 
 ## Optional modules

@@ -41,7 +41,7 @@ https://YOUR-SITE/.env
 ## چیزی خراب شد؟
 
 1. **فوری برگردانید:** فایل `.htaccess.backup` قدم ۱ را برگردانید (یا متن چسبانده‌شده بین
-   `# BEGIN NaaB GATE` تا `# END NaaB GATE` را حذف کنید).
+   `# BEGIN NAAB GATE` تا `# END NAAB GATE` را حذف کنید).
 2. **علت NaaB Gate است؟** این اسنیپت را **قبل** از بلوک اضافه کنید، ذخیره کنید و صفحه را تازه کنید:
 
    ```apache
