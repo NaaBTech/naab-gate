@@ -226,7 +226,8 @@ def _find_block(text):
 
 
 def _warnings(text):
-    return [msg for marker, msg in CONFLICT_MARKERS if marker in text]
+    lowered = text.lower()
+    return [msg for marker, msg in CONFLICT_MARKERS if marker.lower() in lowered]
 
 
 def status(target):
@@ -269,11 +270,19 @@ def install(target, apply=False):
             f"NaaB Gate {block['version']} is already installed in {target}. "
             "Refusing to install a duplicate. Use 'remove' first to reinstall/update.")
     warnings = _warnings(text)
-    new_text = _core_block_text().rstrip("\n") + "\n\n" + text if existed and text else _core_block_text()
+    core_block = _core_block_text()
+    new_text = core_block.rstrip("\n") + "\n\n" + text if existed and text else core_block
+    # Validate the assembled text before creating backups or modifying disk so
+    # a corrupt/malformed core block source fails closed without touching target.
+    verified = _find_block(new_text)
+    if not verified:
+        raise InstallError(
+            f"core block source {CORE_BLOCK_SOURCE} did not produce a valid NaaB Gate core block; "
+            "refusing to modify target")
     plan_lines = [
         f"{'APPLY' if apply else 'DRY RUN'}: install NaaB Gate core block into {target}",
         f"  file {'exists' if existed else 'will be created'}, {len(text.splitlines())} existing lines preserved outside the block",
-        f"  block lines: {len(_core_block_text().splitlines())}, inserted at the top (before application rewrite rules such as WordPress permalinks)",
+        f"  block lines: {len(core_block.splitlines())}, inserted at the top (before application rewrite rules such as WordPress permalinks)",
     ]
     for w in warnings:
         plan_lines.append(f"  WARNING (conflict): {w}")
@@ -281,7 +290,7 @@ def install(target, apply=False):
         backup = _backup(target) if existed else None
         _write(target, new_text, eol)
         plan_lines.append(f"  backup: {backup}" if backup else "  backup: none (new file)")
-        plan_lines.append(f"  installed NaaB Gate {_find_block(new_text)['version']}")
+        plan_lines.append(f"  installed NaaB Gate {verified['version']}")
     else:
         plan_lines.append("  re-run with --yes to apply. A timestamped backup (.naabgate-backup-*) will be created first.")
     return "\n".join(plan_lines)

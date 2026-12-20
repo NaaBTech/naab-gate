@@ -2,26 +2,28 @@
 
 | Item | Detail |
 |---|---|
-| Date | 2026-12-18 |
-| Scope | `docs/en/*` (11 pages) vs `docs/fa/*`, plus root README/CHANGELOG and research docs |
-| Method | Page-by-page inventory against the live file tree; stale-version/count sweep; relative-link check (re-run at rc.2 PR preparation, 0 broken) |
+| Date | 2026-12-20 (updated from 2026-12-18 rc.2 audit) |
+| Scope | `docs/en/*` (13 pages) vs `docs/fa/*` (14 pages), plus root README/CHANGELOG and research docs |
+| Method | Page-by-page inventory against the live file tree; stale-version/count sweep; relative-link check (0 broken) |
 
 ## Coverage matrix
 
 | Topic | English | Persian | Parity notes |
 |---|---|---|---|
-| Overview / project status | `README.md` | `docs/fa/README.md` | Consistent (rc.2, suite counts, limitations pointer). |
-| Installation | `docs/en/installation.md` | `docs/fa/installation.md` | Full/faithful. Includes FollowSymLinks + BOM prerequisites in both. |
+| Overview / project status | `README.md` | `docs/fa/README.md` | Consistent (`1.0.0`, Apache + Nginx editions, limitations pointer). |
+| Simple guide | `docs/en/simple-guide.md` | `docs/fa/simple-guide.md` | Full beginner walkthrough in both languages. |
+| Installation | `docs/en/installation.md` | `docs/fa/installation.md` | Full/faithful. Includes FollowSymLinks + BOM prerequisites and interactive installer note. |
 | Configuration & exclusions | `docs/en/configuration.md` | `docs/fa/configuration.md` | E-flag mechanism (not SetEnv) consistent in both. |
 | Rule reference | `docs/en/rule-reference.md` (generated table) | `docs/fa/rule-reference.md` (summary table) | **Partial by design:** Persian is a faithful summary table; full per-rule rationale/examples live in the registry + English page. IDs/targets/severities identical. |
 | Hardening & headers | `docs/en/hardening-and-headers.md` | `docs/fa/hardening.md` | Faithful summary; CSP tuning steps abbreviated (English canonical). HSTS host-only default consistent. |
-| WordPress integration | `docs/en/wordpress.md` | `docs/fa/wordpress.md` | Consistent incl. staging results summary (WP 7.2 / WC 11.4.1, 56 flows, zero confirmed false positives) and untested categories. |
+| WordPress integration | `docs/en/wordpress.md` | `docs/fa/wordpress.md` | Consistent incl. staging results (WP 7.2 / WC 11.4.1, 56 flows, zero confirmed false positives), browser Gutenberg save, ZIP UI, and untested flows. |
+| Nginx edition | `docs/en/nginx.md` | `docs/fa/nginx.md` | Consistent (map+server install, attribution log, exclusion trade-off, limitations). |
 | Logging | `docs/en/logging.md` | `docs/fa/logging.md` | Faithful summary (LogFormat snippet identical). |
-| Performance | `docs/en/performance.md` | `docs/fa/performance.md` | Same snapshot numbers and caveats; English canonical for methodology. |
-| Troubleshooting | `docs/en/troubleshooting.md` | `docs/fa/troubleshooting.md` | Faithful (incl. AH00670). |
+| Performance | `docs/en/performance.md` | `docs/fa/performance.md` | Synced to the 1200-request snapshot (`0.714 ms → 1.330 ms`, hardening/bots phases); English canonical for methodology. |
+| Troubleshooting | `docs/en/troubleshooting.md` | `docs/fa/troubleshooting.md` | Faithful (incl. `AH00670` and link to `docs/fa/logging.md`). |
 | Updating & removal | `docs/en/updating-and-removal.md` | `docs/fa/updating-and-removal.md` | Faithful summary. |
 | Security limitations | `docs/en/limitations.md` | `docs/fa/limitations.md` | Full parity on load-bearing statements (body non-inspection, TRACE/CONNECT, SetEnv). |
-| Compatibility / platforms | `docs/en/installation.md` (requirements) + research | `docs/fa/compatibility.md` | Persian matrix incl. LiteSpeed unverified status; English platform statement lives in installation + ADR + research. |
+| Compatibility / platforms | `docs/en/installation.md` + `docs/en/nginx.md` + research | `docs/fa/compatibility.md` | Consistent (Apache 2.4 + Nginx supported/tested; LiteSpeed/OpenLiteSpeed unverified; Caddy/IIS unsupported). |
 | Advanced (server config) | `docs/en/advanced.md` | — (linked from fa/README as English detail) | **Gap accepted:** reference-only tier; Persian readers are pointed to the English page. No unsupported features described in Persian. |
 | Research (competitive, WP/WC, FP, LiteSpeed, parity) | `docs/research/*` | — | Research corpus is English-only by design (evidence record). |
 | Architecture (ADR) | `docs/architecture/*` | — | English-only (decision record). |

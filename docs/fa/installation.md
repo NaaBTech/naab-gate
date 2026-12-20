@@ -18,6 +18,9 @@
 2. **روش پیشنهادی (اسکریپت نصب):**
 
    ```bash
+   # حالت تعاملی و هدایت‌شده (ابتدا طرح را نشان می‌دهد، فقط با y اعمال می‌کند)
+   python scripts/install.py
+
    # پیش‌نمایش بدون تغییر (Dry-run)
    python scripts/install.py install --target /path/to/site/.htaccess
 
@@ -27,6 +30,8 @@
    # بررسی وضعیت
    python scripts/install.py status --target /path/to/site/.htaccess
    ```
+
+   برای مسیر مبتدی و کوتاه بدون ترمینال: [simple-guide.md](simple-guide.md).
 
    اسکریپت بلوک علامت‌گذاری‌شده را در ابتدای فایل و **قبل از** قواعد موجود (از جمله
    پرمالینک‌های وردپرس) درج می‌کند، بقیهٔ محتوا را دست‌نخورده حفظ می‌کند و نصب دوباره را رد می‌کند.
@@ -55,7 +60,7 @@ curl -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/.env              # ان
 ## به‌روزرسانی و حذف
 
 - به‌روزرسانی: ابتدا `remove` و سپس `install` (هر دو با `--yes` و با پشتیبان خودکار).
-- حذف کامل و بازگشت (Rollback): [updating-and-removal.md](../en/updating-and-removal.md)
+- حذف کامل و بازگشت (Rollback): [updating-and-removal.md](updating-and-removal.md)
   یا بازگرداندن فایل پشتیبان پیش از نصب.
 
 ## ماژول‌های اختیاری

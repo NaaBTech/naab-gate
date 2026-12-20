@@ -53,8 +53,8 @@ Manual install, updating, and rollback: [docs/en/installation.md](docs/en/instal
 ## Performance snapshot
 
 Same-machine, real Apache 2.4.72, static fixture site, loopback (full methodology in
-[docs/en/performance.md](docs/en/performance.md)): **≈ +0.5 ms per legitimate request**
-(sequential mean 0.756 ms → 1.285 ms). On a typical PHP application that is a fraction of a
+[docs/en/performance.md](docs/en/performance.md)): **≈ +0.5–0.6 ms per legitimate request**
+(sequential mean 0.714 ms → 1.330 ms). On a typical PHP application that is a fraction of a
 percent; reproduced by `python tests/performance/bench.py`.
 
 ## Documentation

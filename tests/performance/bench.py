@@ -18,6 +18,7 @@ import argparse
 import http.client
 import json
 import pathlib
+import shutil
 import statistics
 import sys
 import tempfile
@@ -48,7 +49,6 @@ def one_request(port, case, conn=None):
         conn.request(case["method"], expand(case["path"]), body=case.get("body"), headers=headers)
         resp = conn.getresponse()
         resp.read()
-        conn._naab_status = resp.status
         return (time.perf_counter() - t0) * 1000.0, resp.status
     finally:
         if own:
@@ -104,8 +104,8 @@ def run_phase(port, corpus, n_requests, concurrency):
         "requests_per_s": round(n_requests / elapsed, 1) if elapsed else None,
         "mean_ms": round(statistics.mean(latencies), 3) if latencies else None,
         "p50_ms": round(latencies[len(latencies) // 2], 3) if latencies else None,
-        "p95_ms": round(latencies[int(len(latencies) * 0.95) - 1], 3) if latencies else None,
-        "p99_ms": round(latencies[int(len(latencies) * 0.99) - 1], 3) if latencies else None,
+        "p95_ms": round(latencies[max(0, int(len(latencies) * 0.95) - 1)], 3) if latencies else None,
+        "p99_ms": round(latencies[max(0, int(len(latencies) * 0.99) - 1)], 3) if latencies else None,
     }
 
 
@@ -116,6 +116,9 @@ def main():
     parser.add_argument("--concurrency", type=int, default=8)
     parser.add_argument("--output", default=str(ROOT / "tests" / "performance" / "results.json"))
     args = parser.parse_args()
+    if args.concurrency < 1:
+        print("--concurrency must be >= 1", file=sys.stderr)
+        return 2
 
     binary = find_binary(args.binary)
     if not binary or not pathlib.Path(binary).exists():
@@ -150,6 +153,7 @@ def main():
                   f"conc{args.concurrency} {par['requests_per_s']} req/s (p95 {par['p95_ms']} ms), errors={seq['errors']}/{par['errors']}")
     finally:
         inst.stop()
+        shutil.rmtree(workdir, ignore_errors=True)
 
     base = results["phases"]["baseline_no_firewall"]["concurrent"]
     gated = results["phases"]["naab_gate_core"]["concurrent"]
@@ -160,7 +164,7 @@ def main():
                        "Relative overhead on a real PHP application will be smaller; absolute numbers are "
                        "machine-specific and must not be quoted as product-wide guarantees.")
     out = pathlib.Path(args.output)
-    out.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    out.write_text(json.dumps(results, indent=2), encoding="utf-8", newline="\n")
     print(f"wrote {out}")
     print(f"concurrent overhead vs baseline: {results.get('concurrent_overhead_pct')}%")
     return 0

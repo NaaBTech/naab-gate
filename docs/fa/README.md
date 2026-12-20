@@ -17,8 +17,8 @@ LiteSpeed/OpenLiteSpeed همچنان **تأییدنشده**‌اند و در م�
 
 ## این محصول چیست؟
 
-NaaB Gate درخواست‌های مشکوک را در سطح وب‌سرور (Apache) و قبل از اجرای برنامه — بدون
-نیاز به PHP، پایگاه‌داده یا دسترسی روت — مسدود می‌کند. برای سایت‌های شخصی و تجاری،
+NaaB Gate درخواست‌های مشکوک را در سطح وب‌سرور (Apache 2.4 یا Nginx) و قبل از اجرای برنامه — بدون
+نیاز به PHP، پایگاه‌داده یا دسترسی روت (در نسخهٔ آپاچی) — مسدود می‌کند. برای سایت‌های شخصی و تجاری،
 WordPress، برنامه‌های PHP و هاست اشتراکی طراحی شده است.
 
 ## محدودیت مهم (حتماً بخوانید)
@@ -37,11 +37,13 @@ WordPress، برنامه‌های PHP و هاست اشتراکی طراحی شد
 
 ## مستندات
 
+- راهنمای ساده (شروع از اینجا): [simple-guide.md](simple-guide.md)
 - نصب: [installation.md](installation.md)
 - پیکربندی و استثناهای هر قاعده: [configuration.md](configuration.md)
 - مرجع قواعد: [rule-reference.md](rule-reference.md)
 - سخت‌گیری و هدرها: [hardening.md](hardening.md)
 - وردپرس: [wordpress.md](wordpress.md)
+- نسخهٔ Nginx: [nginx.md](nginx.md)
 - لاگ‌گیری: [logging.md](logging.md)
 - کارایی: [performance.md](performance.md)
 - سازگاری پلتفرم‌ها: [compatibility.md](compatibility.md)

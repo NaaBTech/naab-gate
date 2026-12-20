@@ -36,6 +36,8 @@ class RegistryTests(unittest.TestCase):
         for mutate, label in [
             (lambda r: r.update(pattern="x\nRewriteRule evil"), "newline in pattern"),
             (lambda r: r.update(pattern='x"quoted"'), "double-quote in pattern"),
+            (lambda r: r.update(pattern="x\ty"), "tab in pattern"),
+            (lambda r: r.update(pattern="x\\"), "trailing backslash in pattern"),
             (lambda r: r.update(name="Bad\nName"), "newline in name"),
             (lambda r: r.update(id="BAD-1"), "malformed id"),
         ]:
@@ -55,6 +57,26 @@ class RegistryTests(unittest.TestCase):
                 data["registry_version"] = bad
                 errors = build_mod.validate(data)
                 self.assertTrue(any("registry_version" in e for e in errors), errors)
+
+    def test_ng021_no_catastrophic_backtracking(self):
+        import re
+        import time
+        rule = next(r for r in self.data["rules"] if r["id"] == "NG-021")
+        rx = re.compile(rule["pattern"], re.IGNORECASE)
+        for adv in ("/backup" * 500 + "x", "/" + "a" * 3000 + ".zip", "/" + "backup/" * 500 + "x"):
+            t0 = time.perf_counter()
+            self.assertIsNone(rx.search(adv))
+            self.assertLess((time.perf_counter() - t0) * 1000, 50.0, f"slow match on len={len(adv)}")
+
+    def test_ng006_and_ng018_regression_cases(self):
+        import re
+        by_id = {r["id"]: re.compile(r["pattern"], re.IGNORECASE) for r in self.data["rules"]}
+        self.assertIsNotNone(by_id["NG-006"].search("id=1%20OR%201%3D1"))
+        self.assertIsNotNone(by_id["NG-006"].search("user=admin%27%20OR%20%271%27%3D%271"))
+        self.assertIsNone(by_id["NG-006"].search("filter=score%3D1"))
+        self.assertIsNotNone(by_id["NG-018"].search("/.env.example.secret"))
+        self.assertIsNotNone(by_id["NG-018"].search("/.env.production.local"))
+        self.assertIsNone(by_id["NG-018"].search("/.env.example"))
 
     def test_unique_ids_and_counts(self):
         rules = self.data["rules"]
@@ -166,6 +188,10 @@ class CheckLinksTests(unittest.TestCase):
         text = '[a](docs/x.md "Title") [b](<docs/y.md>) [c](https://example.com) [d](#anchor)'
         self.assertEqual(links_mod.extract_targets(text),
                          ["docs/x.md", "docs/y.md", "https://example.com", "#anchor"])
+
+    def test_extract_targets_ignores_code_fences(self):
+        text = '[ok](a.md)\n```markdown\n[ignored](missing.md)\n```\n[also](b.md)\n'
+        self.assertEqual(links_mod.extract_targets(text), ["a.md", "b.md"])
 
 
 class InteractiveInstallerTests(unittest.TestCase):
@@ -459,6 +485,29 @@ class InstallerTests(unittest.TestCase):
                 [sys.executable, str(dest / "scripts" / "build.py"), "--check"],
                 capture_output=True, text=True)
             self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_conflict_markers_case_insensitive(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = self._write(td, "# begin 8g firewall\nRewriteEngine On\n")
+            st = install_mod.status(target)
+            self.assertTrue(any("8G" in w for w in st["warnings"]), st["warnings"])
+
+    def test_corrupt_core_source_refuses_without_backup_or_write(self):
+        with tempfile.TemporaryDirectory() as td:
+            fake_src = pathlib.Path(td) / "bad.htaccess"
+            fake_src.write_text("# corrupt without markers\n", encoding="utf-8")
+            target = pathlib.Path(td) / ".htaccess"
+            original = b"# WP\nRewriteEngine On\n"
+            target.write_bytes(original)
+            old_src = install_mod.CORE_BLOCK_SOURCE
+            install_mod.CORE_BLOCK_SOURCE = fake_src
+            try:
+                with self.assertRaises(install_mod.InstallError):
+                    install_mod.install(target, apply=True)
+            finally:
+                install_mod.CORE_BLOCK_SOURCE = old_src
+            self.assertEqual(target.read_bytes(), original)
+            self.assertEqual(list(pathlib.Path(td).glob("*.naabgate-backup-*")), [])
 
     def test_crlf_preserved(self):
         with tempfile.TemporaryDirectory() as td:

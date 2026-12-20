@@ -8,9 +8,10 @@
 
 ## 1. Decision summary
 
-NaaB Gate 1.x ships **one runtime target: Apache HTTP Server 2.4 with `mod_rewrite` in
+NaaB Gate 1.x originally selected **one runtime target: Apache HTTP Server 2.4 with `mod_rewrite` in
 per-directory (`.htaccess`) context**, generated from a canonical JSON rule registry
-(`rules/registry/rules.json`). Four artifacts ship separately because they need different
+(`rules/registry/rules.json`). *(The Nginx `map`+server edition was subsequently accepted and
+implemented for 1.0.0 — see [nginx-edition.md](nginx-edition.md).)* Four Apache artifacts ship separately because they need different
 `AllowOverride` permissions and carry different risk:
 
 | Artifact | Contents | Default |
@@ -42,7 +43,7 @@ Advanced reference configuration (`docs/en/advanced.md`), shipped as *documentat
 a tested distribution, until a server-config edition is implemented and tested separately.
 No compatibility of the core `.htaccess` edition with this tier is claimed.
 
-### Option C — Native Nginx edition (deferred)
+### Option C — Native Nginx edition (deferred in rc.1; **accepted for 1.0.0** — see [nginx-edition.md](nginx-edition.md))
 
 Nginx has no `.htaccess`; a correct implementation needs `map` design with `pcre_jit`,
 context-correct `include` placement, and its own normalization analysis (the nG-SetEnvIf
@@ -100,9 +101,10 @@ PHP companion without redefining rules.
 |---|---|
 | Apache 2.4.x, `mod_rewrite`, `.htaccess` enabled, `AllowOverride` permitting rewrite (typical shared hosting) | **Supported** (tested on 2.4.72 Win64 locally; Linux CI via `apache2`) |
 | Apache in subdirectory (block in subdir `.htaccess`) | Supported (integration-tested) |
-| WordPress on Apache (root or subdir) | Staging-validated (WordPress 7.2 + WooCommerce 11.4.1 scripted flows, zero confirmed false positives; browser-driven editor and ZIP install/update transactions untested — see `docs/research/wordpress-woocommerce-compatibility.md`) |
+| WordPress on Apache (root or subdir) | Staging-validated (WordPress 7.2 + WooCommerce 11.4.1, 56 recorded flows, zero confirmed false positives; basic browser Gutenberg save, plugin/theme ZIP UI, and representative plugin categories smoke-tested; deep composition, settings-save, backup/scan completion, and production-like soak remain outstanding — see `docs/research/wordpress-woocommerce-compatibility.md`) |
+| Nginx (generated `map`+server edition) | **Supported** (tested on Nginx 1.31.11 locally and Linux CI, 238 checks — see [nginx-edition.md](nginx-edition.md)) |
 | LiteSpeed / OpenLiteSpeed | **Not claimed** — separate verification required (`mod_rewrite` emulation differs) |
-| Nginx, Caddy, IIS | Not supported (roadmap: independent implementations) |
+| Caddy, IIS | Not supported (roadmap: independent implementations) |
 | Apache < 2.4, `mod_rewrite` unavailable, `.htaccess` disabled | Not supported (core edition cannot load) |
 
 ## 5. Security limitations (normative)

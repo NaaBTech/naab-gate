@@ -43,7 +43,7 @@ or manually delete the marked block(s). Verify afterwards:
 ## Rollback
 
 Every installer write — install, update, remove — first copies the target to
-`<target>.naabgate-backup-YYYYMMDD-HHMMSS`. To roll back, copy that file back over
+`<target>.naabgate-backup-YYYYMMDD-HHMMSS-<microseconds>`. To roll back, copy that file back over
 `.htaccess`. If you installed manually, your pre-install backup serves the same purpose.
 
 ## Leaving no trace
