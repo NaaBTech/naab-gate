@@ -36,7 +36,7 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-102]
 # NG-103 Injection signatures in referrer (OPTIONAL) [low/low]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG103} !^1$
-RewriteCond %{HTTP_REFERER} (?:%00|%0d%0a|(?:<|%3c)\s*script(?=[\s>/%])|union(?:\s|\+|%20)+(?:all(?:\s|\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)) [NC]
+RewriteCond %{HTTP_REFERER} (?:%00|%0d%0a|(?:<|%3c)\s*script(?=[\s>/%+])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20)+(?:all(?:\s|\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)) [NC]
 RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-103]
 
 </IfModule>

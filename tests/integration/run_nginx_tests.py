@@ -113,12 +113,16 @@ http {{
         self.maps_file.write_text(maps_text, encoding="utf-8")
         self.server_file.write_text(server_text, encoding="utf-8")
 
-    def _signal(self, sig):
-        subprocess.run([str(self.binary), "-s", sig, "-c", str(self.conf), "-p", str(self.prefix)],
-                       capture_output=True, timeout=30)
+    def _signal(self, sig, check=False):
+        proc = subprocess.run([str(self.binary), "-s", sig, "-c", str(self.conf), "-p", str(self.prefix)],
+                              capture_output=True, text=True, timeout=30)
+        if check and proc.returncode != 0:
+            raise RuntimeError(
+                f"nginx -s {sig} failed rc={proc.returncode}: {proc.stderr or proc.stdout}\n{self.error_tail()}")
+        return proc
 
     def reload(self):
-        self._signal("reload")
+        self._signal("reload", check=True)
         time.sleep(0.8)
 
     def start(self):
@@ -209,7 +213,7 @@ def main():
     fixtures = json.loads(FIXTURES.read_text(encoding="utf-8"))
     registry = json.loads((ROOT / "rules" / "registry" / "rules.json").read_text(encoding="utf-8"))
     version = registry["registry_version"]
-    core_rules = [r for r in registry["rules"] if r["module"] == "core"]
+    core_rules = [r for r in registry["rules"] if r["module"] == "core" and r["default_enabled"]]
     bots_rules = [r for r in registry["rules"] if r["module"] == "bots"]
     core_maps = (DIST_NGINX / "naab-gate-maps.conf").read_text(encoding="utf-8")
     core_server = (DIST_NGINX / "naab-gate-server.conf").read_text(encoding="utf-8")
@@ -270,10 +274,26 @@ def main():
         results.check("hardening: X-Content-Type-Options header set",
                       header_map.get("x-content-type-options") == "nosniff",
                       f"headers={header_map.get('x-content-type-options')!r}")
+        results.check("hardening: X-Frame-Options header set",
+                      header_map.get("x-frame-options") == "SAMEORIGIN",
+                      f"headers={header_map.get('x-frame-options')!r}")
+        results.check("hardening: Referrer-Policy header set",
+                      header_map.get("referrer-policy") == "strict-origin-when-cross-origin",
+                      f"headers={header_map.get('referrer-policy')!r}")
+        results.check("hardening: X-Permitted-Cross-Domain-Policies header set",
+                      header_map.get("x-permitted-cross-domain-policies") == "none",
+                      f"headers={header_map.get('x-permitted-cross-domain-policies')!r}")
+        results.check("hardening: X-XSS-Protection header set",
+                      header_map.get("x-xss-protection") == "0",
+                      f"headers={header_map.get('x-xss-protection')!r}")
         status, _, _ = request(inst.port, {"method": "GET", "path": "/.env.example"})
         results.check("hardening: .env.example stays public (404 on fixture site)", status != 403, f"got {status}")
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/.env.example.secret"})
+        results.check("hardening: .env.example.secret denied", status == 403, f"got {status}")
     finally:
         inst.stop()
+        if not args.keep_workdir:
+            shutil.rmtree(workdir, ignore_errors=True)
 
     print()
     print(f"RESULT: {results.passed} passed, {len(results.failed)} failed")

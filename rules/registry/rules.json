@@ -80,7 +80,7 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "union(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+(?:all(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+)?select(?:[^a-zA-Z0-9_]|$)",
+      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])union(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+(?:all(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+)?select(?:[^a-zA-Z0-9_]|$)",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -100,6 +100,7 @@
       ],
       "negative_examples": [
         "q=union+selection+committee",
+        "q=reunion+select+committee",
         "q=trade+union+news",
         "sort=select+name"
       ],
@@ -173,7 +174,7 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?![A-Za-z0-9_])(?:\\s|\\+|%20|%09)+(?:\\d+(?:\\s|%20|\\+)*=(?:\\s|%20|\\+)*\\d+|(?:'[^']*'?|%27[^%]*%27?)(?:\\s|%20|\\+)*=(?:\\s|%20|\\+)*(?:'[^']*'?|%27[^%]*%27?))",
+      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?![A-Za-z0-9_])(?:\\s|\\+|%20|%09)+(?:\\d+(?:\\s|%20|\\+)*(?:=|%3d)(?:\\s|%20|\\+)*\\d+|(?:'[^']*'?|%27[^%]*(?:%27)?)(?:\\s|%20|\\+)*(?:=|%3d)(?:\\s|%20|\\+)*(?:'[^']*'?|%27[^%]*(?:%27)?))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -189,7 +190,9 @@
       ],
       "positive_examples": [
         "user=admin'%20OR%20'1'='1",
-        "id=5%20AND%201=%201"
+        "id=5%20AND%201=%201",
+        "id=1%20OR%201%3D1",
+        "user=admin%27%20OR%20%271%27%3D%271"
       ],
       "negative_examples": [
         "q=fish%20and%20chips",
@@ -204,7 +207,7 @@
       "category": "xss",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:<|%3c)\\s*script(?=[\\s>/%])",
+      "pattern": "(?:<|%3c)\\s*script(?=[\\s>/%+])",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -220,7 +223,8 @@
       ],
       "positive_examples": [
         "q=%3Cscript%3Ealert(1)%3C/script%3E",
-        "name=<script src=x>"
+        "name=<script src=x>",
+        "q=<script+src=x>"
       ],
       "negative_examples": [
         "q=description+of+subscription+plans",
@@ -234,7 +238,7 @@
       "category": "xss",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "javascript(?:\\s|%20)*(?::|%3a)",
+      "pattern": "javascript(?:\\s|%20|%09|%0a|%0d)*(?::|%3a)",
       "severity": "medium",
       "confidence": "medium",
       "default_enabled": true,
@@ -250,7 +254,8 @@
       ],
       "positive_examples": [
         "return=javascript:alert(1)",
-        "next=javascript%3aalert(1)"
+        "next=javascript%3aalert(1)",
+        "next=javascript%09:alert(1)"
       ],
       "negative_examples": [
         "q=learn+javascript+basics",
@@ -383,7 +388,7 @@
       "category": "file-disclosure",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:etc(?:/|%2f)(?:passwd|shadow|hosts)|boot\\.ini|win\\.ini|wp-config\\.php|\\.env(?=$|[=&]))",
+      "pattern": "(?:etc(?:/|%2f)(?:passwd|shadow|hosts)|boot\\.ini|win\\.ini|wp-config\\.php|\\.env(?!\\.(?:example|sample|template)(?:$|[=&/]))(?:\\.[\\w-]+)*(?=$|[=&/]))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -400,11 +405,14 @@
       "positive_examples": [
         "f=etc/passwd",
         "x=..%2f..%2fwp-config.php",
-        "a=1&.env=2"
+        "a=1&.env=2",
+        "f=.env.local",
+        "f=.env.example.secret"
       ],
       "negative_examples": [
         "q=environment+variables",
-        "page=win%27s+ini+settings"
+        "page=win%27s+ini+settings",
+        "f=.env.example"
       ],
       "last_reviewed": "2026-12-18"
     },
@@ -473,7 +481,7 @@
       "category": "path-traversal",
       "module": "core",
       "target": "THE_REQUEST",
-      "pattern": "(?:\\.\\.(?:/|\\x5c)|%252e%252e(?:%252f|/)|%c0%ae%c0%ae%c0%af)",
+      "pattern": "(?:\\.\\.(?:/|\\x5c)|%252e%252e(?:%252f|%255c|/)|%c0%ae%c0%ae%c0%af)",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -488,6 +496,7 @@
       "positive_examples": [
         "/static/../config.php",
         "/x/%252e%252e%252fsecret",
+        "/x/%252e%252e%255csecret",
         "/%c0%ae%c0%ae%c0%afetc/passwd"
       ],
       "negative_examples": [
@@ -532,7 +541,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:^|/)\\.env(?!\\.(?:example|sample|template))(?:\\.[\\w-]+)?(?:/|\\?|$)",
+      "pattern": "(?:^|/)\\.env(?!\\.(?:example|sample|template)(?:/|\\?|$))(?:\\.[\\w-]+)*(?:/|\\?|$)",
       "severity": "critical",
       "confidence": "high",
       "default_enabled": true,
@@ -547,7 +556,8 @@
       "positive_examples": [
         "/.env",
         "/app/.env.local",
-        "/.env?x=1"
+        "/.env?x=1",
+        "/.env.example.secret"
       ],
       "negative_examples": [
         "/.env.example",
@@ -621,7 +631,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:\\.(?:sql|bak|old|orig)(?:\\.[\\w]+)?(?:/|\\?|$)|[^/]*(?:backup|dump|database)[^/]*\\.(?:zip|tar|tgz|7z|rar|gz)(?:/|\\?|$))",
+      "pattern": "(?:\\.(?:sql|bak|old|orig)(?:\\.[\\w]+)?(?:/|\\?|$)|(?:^|/)(?=[^/]*\\.(?:zip|tar|tgz|7z|rar|gz)(?:/|\\?|$))[^/]*(?:backup|dump|database))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -686,7 +696,7 @@
       "category": "information-disclosure",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:^|/)phpinfo\\.(?:php|phtml|php5)(?:/|\\?|$)",
+      "pattern": "(?:^|/)phpinfo\\.(?:php[0-9]?|phtml)(?:/|\\?|$)",
       "severity": "medium",
       "confidence": "high",
       "default_enabled": true,
@@ -700,6 +710,8 @@
       ],
       "positive_examples": [
         "/phpinfo.php",
+        "/phpinfo.php7",
+        "/phpinfo.php8",
         "/tools/phpinfo.php?x=1"
       ],
       "negative_examples": [
@@ -805,7 +817,7 @@
       "category": "injection-signature",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:union(?:\\s|\\+|%20)+(?:all(?:\\s|\\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+\\s*=|(?:<|%3c)\\s*script(?=[\\s>/%]))",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])union(?:\\s|\\+|%20)+(?:all(?:\\s|\\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+\\s*=|(?:<|%3c)\\s*script(?=[\\s>/%+]))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -825,6 +837,7 @@
       ],
       "negative_examples": [
         "/blog/union-selection-news",
+        "/blog/reunion%20select%20guide",
         "/products/javascript-design-patterns"
       ],
       "last_reviewed": "2026-12-18",
@@ -956,7 +969,7 @@
       "category": "optional-bot",
       "module": "bots",
       "target": "HTTP_REFERER",
-      "pattern": "(?:%00|%0d%0a|(?:<|%3c)\\s*script(?=[\\s>/%])|union(?:\\s|\\+|%20)+(?:all(?:\\s|\\+|%20)+)?select(?:[^a-zA-Z0-9_]|$))",
+      "pattern": "(?:%00|%0d%0a|(?:<|%3c)\\s*script(?=[\\s>/%+])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])union(?:\\s|\\+|%20)+(?:all(?:\\s|\\+|%20)+)?select(?:[^a-zA-Z0-9_]|$))",
       "severity": "low",
       "confidence": "low",
       "default_enabled": false,
@@ -976,7 +989,8 @@
       ],
       "negative_examples": [
         "https://www.google.com/",
-        "https://example.com/blog/union-selection"
+        "https://example.com/blog/union-selection",
+        "https://example.com/blog/reunion%20select"
       ],
       "last_reviewed": "2026-12-18"
     }

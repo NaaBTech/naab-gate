@@ -7,42 +7,45 @@ alone for current hashes.
 ## 1. Project purpose and boundaries
 
 NaaB Gate (by NaaB Tech) is an independent, lightweight web request firewall for
-Apache 2.4 (`mod_rewrite` in `.htaccess` context). It blocks suspicious URL/query/header
-request shapes before PHP runs. It is **not** ModSecurity/CRS, has no POST-body/upload
-inspection, no anomaly scoring, and no rate limiting. Never claim otherwise. Security
-over feature count; a change that breaks legitimate traffic is a regression.
+Apache 2.4 (`mod_rewrite` in `.htaccess` context) and Nginx (generated `map`+server edition).
+It blocks suspicious URL/query/header request shapes before PHP runs. It is **not** ModSecurity/CRS,
+has no POST-body/upload inspection, no anomaly scoring, and no rate limiting. Never claim otherwise.
+Security over feature count; a change that breaks legitimate traffic is a regression.
 
 ## 2. Current architecture
 
 - Canonical rules: `rules/registry/rules.json` (32 rules: NG-001…NG-029 core, NG-101…103 optional bots).
-- `scripts/build.py` validates the registry and generates `dist/apache/` artifacts.
+- `scripts/build.py` validates the registry and generates `dist/apache/` and `dist/nginx/` artifacts.
   Never hand-edit generated rule blocks.
-- Artifacts: core `.htaccess`; optional bots; optional hardening; optional WordPress profile.
+- Artifacts: Apache core `.htaccess`, optional bots, optional hardening, optional WordPress profile;
+  Nginx core/bots `map`+server configs and optional hardening snippet.
 - Installer: `scripts/install.py` (marker state machine, E-flag exclusions, BOM refusal,
-  byte-exact round trips). Release packaging: `scripts/package_release.py`.
-- Tests: unit (`tests/unit`), real-Apache integration (`tests/integration`, binary-managed
-  harness with local TypesConfig), fixtures (`tests/fixtures/requests.json`).
-- CI: `.github/workflows/ci.yml` (build+unit, Linux Apache integration, benchmark artifact)
-  and `scheduled.yml` (weekly).
+  byte-exact round trips, guided interactive mode). Release packaging: `scripts/package_release.py`.
+- Tests: unit (`tests/unit`), real-Apache integration (`tests/integration/run_apache_tests.py`,
+  binary-managed harness with local TypesConfig), real-Nginx integration
+  (`tests/integration/run_nginx_tests.py`), fixtures (`tests/fixtures/requests.json`).
+- CI: `.github/workflows/ci.yml` (build+unit, Linux Apache integration, Linux Nginx integration,
+  benchmark artifact) and `scheduled.yml` (weekly).
 
 ## 3. Repository structure
 
 ```
-rules/registry/ rules/apache/ rules/profiles/   canonical sources
-dist/apache/                                      generated (build-checked)
-scripts/                                          build, install, package, link check
-tests/{unit,integration,fixtures,performance}     suites + corpus
-docs/{en,fa,research,architecture,roadmap}        documentation
-.github/workflows/                                CI
+rules/registry/ rules/apache/ rules/nginx/ rules/profiles/   canonical sources
+dist/apache/ dist/nginx/                                      generated (build-checked)
+scripts/                                                      build, install, package, link check
+tests/{unit,integration,fixtures,performance}                 suites + corpus
+docs/{en,fa,research,architecture,roadmap}                    documentation
+.github/workflows/                                            CI
 ```
 
 ## 4. Supported environments
 
-- **Supported:** Apache HTTP Server 2.4.x, `mod_rewrite`, `.htaccess` enabled,
-  effective `FollowSymLinks` or `SymLinksIfOwnerMatch`, shared hosting/VPS.
+- **Supported:** Apache HTTP Server 2.4.x (`mod_rewrite`, `.htaccess` enabled,
+  effective `FollowSymLinks` or `SymLinksIfOwnerMatch`, shared hosting/VPS) and
+  Nginx (generated `map`+server edition; tested on 1.31.11 locally and Linux CI).
 - **Staging-validated:** WordPress 7.2 + WooCommerce 11.4.1 on Apache 2.4.72/PHP 8.3.36
   (see `docs/research/wordpress-woocommerce-compatibility.md`).
-- **Unverified (never claim):** LiteSpeed Enterprise, OpenLiteSpeed, Nginx, Caddy, IIS.
+- **Unverified (never claim):** LiteSpeed Enterprise, OpenLiteSpeed, Caddy, IIS.
 
 ## 5. Canonical rule-management process
 

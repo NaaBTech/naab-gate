@@ -15,6 +15,7 @@ import argparse
 import http.client
 import json
 import pathlib
+import shutil
 import sys
 import tempfile
 
@@ -225,6 +226,15 @@ def main():
         results.check("hardening: X-Frame-Options header set",
                       header_map.get("x-frame-options") == "SAMEORIGIN",
                       f"headers={header_map.get('x-frame-options')!r}")
+        results.check("hardening: Referrer-Policy header set",
+                      header_map.get("referrer-policy") == "strict-origin-when-cross-origin",
+                      f"headers={header_map.get('referrer-policy')!r}")
+        results.check("hardening: X-Permitted-Cross-Domain-Policies header set",
+                      header_map.get("x-permitted-cross-domain-policies") == "none",
+                      f"headers={header_map.get('x-permitted-cross-domain-policies')!r}")
+        results.check("hardening: X-XSS-Protection header set",
+                      header_map.get("x-xss-protection") == "0",
+                      f"headers={header_map.get('x-xss-protection')!r}")
         hsts = header_map.get("strict-transport-security", "")
         # Over this plain-HTTP harness the HTTPS expr gate means HSTS is
         # correctly absent; the host-only default is asserted on the shipped
@@ -235,6 +245,8 @@ def main():
                       f"headers={hsts!r}")
         status, _, _ = request(inst.port, {"method": "GET", "path": "/.env.example"})
         results.check("hardening: .env.example stays public", status != 403, f"got {status}")
+        status, _, _ = request(inst.port, {"method": "GET", "path": "/.env.example.secret"})
+        results.check("hardening: .env.example.secret denied", status == 403, f"got {status}")
 
         # 7. WordPress profile.
         print("[wordpress] core + wordpress profile")
@@ -253,7 +265,7 @@ def main():
         import build as build_mod  # noqa: E402
         registry = json.loads((ROOT / "rules" / "registry" / "rules.json").read_text(encoding="utf-8"))
         registry_version = registry["registry_version"]
-        core_rules = [r for r in registry["rules"] if r["module"] == "core"]
+        core_rules = [r for r in registry["rules"] if r["module"] == "core" and r["default_enabled"]]
         bots_rules = [r for r in registry["rules"] if r["module"] == "bots"]
         inst.set_htaccess(core)
         run_cases(inst, registry_cases(core_rules, positives=False), False, results, "registry/core-negatives")
@@ -297,7 +309,6 @@ def main():
                       status == 200, f"got {status}")
         status, _, _ = request(inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
         results.check("bom: attack blocked after BOM strip + install", status == 403, f"got {status}")
-        bom_target.write_text("# BEGIN WordPress\nRewriteEngine On\n# END WordPress\n", encoding="utf-8")
 
         # 8. Subdirectory install: core block must also work from a subdir .htaccess.
         print("[subdir] core block copied into subdirectory")
@@ -312,6 +323,8 @@ def main():
         results.check("subdir: legitimate subdir request passes", status != 403, f"got {status}")
     finally:
         inst.stop()
+        if not args.keep_workdir:
+            shutil.rmtree(workdir, ignore_errors=True)
 
     print()
     print(f"RESULT: {results.passed} passed, {len(results.failed)} failed")

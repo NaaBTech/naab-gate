@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   weekly:
-    name: Weekly registry, unit, link, packaging and Apache validation
+    name: Weekly registry, unit, link, packaging, Apache and Nginx validation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

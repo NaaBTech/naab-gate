@@ -17,10 +17,23 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKIP_DIRS = {".git", "dist-release", "__pycache__"}
 
 
+def _strip_code_fences(text):
+    """Remove fenced code block contents so example syntax is not parsed as links."""
+    out = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            out.append(line)
+    return "\n".join(out)
+
+
 def extract_targets(text):
     """Return normalized link targets from Markdown text."""
     targets = []
-    for raw in re.findall(r"\]\(([^)]+)\)", text):
+    for raw in re.findall(r"\]\(([^)]+)\)", _strip_code_fences(text)):
         raw = raw.strip()
         if raw.startswith("<"):
             end = raw.find(">")

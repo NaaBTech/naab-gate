@@ -6,6 +6,36 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
 ## [Unreleased]
 
+- **Deep audit fixes (rules, tooling, tests, docs):**
+  - `NG-006`: fixed `%27` optional-quote regex bug (`%27?` → `(?:%27)?`) and added
+    encoded equality (`%3d`) so `%27`/`%3D` boolean tautologies are blocked without
+    changing corpus intent.
+  - `NG-018`: anchored negative lookahead boundary for `.env.example`/`.sample`/`.template`
+    and allowed multiple dotted suffixes so `.env.example.secret` and `.env.production.local`
+    are blocked (matching the hardening module intent).
+  - `NG-021`: eliminated quadratic ReDoS backtracking on long single-segment URLs containing
+    repeated `backup`/`dump`/`database` keywords (strictly linear scan in Python `re` and PCRE).
+  - `NG-007`, `NG-008`, `NG-016`: narrow encoding/separator completeness (`+` after `<script`,
+    `%09/%0a/%0d` in `javascript:`, `%255c` double-encoded backslash traversal).
+  - `NG-003`, `NG-027`, `NG-103`: added leading separator boundary before `union` so words like
+    `reunion select` do not false-positive; synced `+` after `<script` in `NG-027` and `NG-103`.
+  - `NG-013`, `NG-023`, `rules/nginx/hardening.conf`: match `.env.*` (excluding templates) in
+    query strings, match `phpinfo.php[0-9]?`/`phtml` variants, and deny `~` editor backups in
+    Nginx hardening for Apache parity.
+  - `scripts/build.py`: removed unused `shutil` import, fixed typo, rejected tabs and trailing
+    backslashes in patterns (Apache token / Nginx quoted-map hazards).
+  - `scripts/install.py`: read core block source once per install, validate assembled block
+    before backup/write (fail closed), and match conflict markers case-insensitively.
+  - `scripts/package_release.py`: write `SHA256SUMS` with LF endings for cross-OS verification
+    and pass explicit UTF-8 decoding in `verify()`.
+  - `scripts/check_links.py`: ignore fenced code blocks when extracting markdown links.
+  - Integration/benchmark harnesses: clean up temporary workdirs, filter disabled core rules,
+    fail loudly on `nginx -s reload` failure, guard `--concurrency >= 1`, fix percentile index
+    boundary, and expand hardening header assertions.
+  - Documentation parity: fixed Hangul typo in `docs/fa/hardening.md`, wrong-language link in
+    `docs/fa/installation.md`, stale performance snapshot in `README.md`/`docs/fa/performance.md`,
+    stale Nginx/WP status in `AGENTS.md`, `docs/fa/compatibility.md`, `docs/fa/wordpress.md`,
+    `docs/fa/README.md`, `docs/fa/troubleshooting.md`, ADR, parity report, and `DEVELOPMENT-STATUS.md`.
 - **Final-audit hardening (post-1.0.0, no rule changes):** release archive now also
   ships the simple guides and Nginx user docs (EN/FA), normalizes packaged text to LF,
   fixes the zip creator system for cross-OS byte-reproducibility, and refuses to

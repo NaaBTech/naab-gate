@@ -111,7 +111,7 @@ def build(output_dir):
             zf.writestr(info, (ROOT / rel).read_bytes().replace(b"\r\n", b"\n"))
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     sums_path = output_dir / "SHA256SUMS"
-    sums_path.write_text(f"{digest}  {archive_name()}\n", encoding="utf-8")
+    sums_path.write_text(f"{digest}  {archive_name()}\n", encoding="utf-8", newline="\n")
     return zip_path, sums_path, digest
 
 
@@ -134,7 +134,7 @@ def verify(zip_path):
 
         def run(*args):
             p = subprocess.run([sys.executable, str(installer), *args],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, encoding="utf-8")
             assert p.returncode == 0, (args, p.stdout, p.stderr)
             return p.stdout
 
