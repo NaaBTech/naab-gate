@@ -23,4 +23,5 @@ and the legitimate application flow affected. See CONTRIBUTING.md.
   not blocked by the `.htaccess` edition" describe documented behavior, not a vulnerability.
 - The optional bots module and the Advanced reference snippets in docs/en/advanced.md are
   explicitly not security boundaries (User-Agent trust, illustrative-only server config).
-- Supported versions: the latest release candidate (`0.1.x`) only, until 1.0.0.
+- Supported versions: the latest stable release (`1.0.x`). Earlier release
+  candidates are not security-supported.

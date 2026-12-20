@@ -4,6 +4,19 @@ All notable changes to NaaB Gate are documented here.
 Versioning is by rule-ID stability: released IDs keep their meaning; pattern changes that
 alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
+## [Unreleased]
+
+- **Final-audit hardening (post-1.0.0, no rule changes):** release archive now also
+  ships the simple guides and Nginx user docs (EN/FA), normalizes packaged text to LF,
+  fixes the zip creator system for cross-OS byte-reproducibility, and refuses to
+  archive through symlinks. The installer refuses files with mixed LF/CRLF/CR line
+  endings fail-closed (they cannot round-trip byte-exactly) and reports an unreadable
+  core-block source as a clean installer error. Registry validation now also checks
+  the `registry_version` format embedded in generated markers. Repository hygiene:
+  `.gitattributes` pins LF for text/dist artifacts; `.gitignore` covers the manual
+  `.htaccess.backup` from the simple guide. Repository made public (owner-authorized)
+  after this audit round; description/topics configured.
+
 ## [1.0.0] — 2026-12-20
 
 First stable release. Includes everything from `0.1.0-rc.2` below, plus the Nginx edition
@@ -78,8 +91,8 @@ WooCommerce staging validation and documentation alignment carried out on the
 head `fc8b529` completed with all three jobs successful (Linux Apache integration:
 258 passed, 0 failed; unit tests: 17 passed; build validation: successful). Local
 verification is Apache 2.4.72 (Win64) plus Debian 2.4.68 results reported by the auditors.
-The candidate remains **untagged and unpublished pending owner review and release
-authorization**.
+This candidate was subsequently tagged `v0.1.0-rc.2` and published as a GitHub
+Pre-release with owner authorization (superseded by the stable 1.0.0 above).
 
 - Installer: exact marker state machine (orphan/duplicate/nested/mismatched/unknown
   `NAAB GATE` markers refused; optional-module markers never parsed as core terminators);

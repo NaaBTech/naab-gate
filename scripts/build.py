@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Validate the NaaB Gate rule registry and generate dist/apache files.
+"""Validate the NaaB Gate rule registry and generate dist/ files.
 
 Canonical source: rules/registry/rules.json
 Generated (do not hand-edit rule blocks):
-  dist/apache/.htaccess              (core module, default-enabled rules)
-  dist/apache/bots.htaccess.optional (optional bots module, off unless included)
+  dist/apache/.htaccess                  (core module, default-enabled rules)
+  dist/apache/bots.htaccess.optional     (optional bots module, off unless included)
+  dist/nginx/naab-gate-maps.conf         (core maps for the Nginx http {} context)
+  dist/nginx/naab-gate-server.conf       (core server{} if-blocks)
+  dist/nginx/naab-gate-bots-maps.conf    (optional bots maps)
+  dist/nginx/naab-gate-bots-server.conf  (optional bots server{} if-blocks)
 Copied verbatim by the build:
   rules/apache/hardening.htaccess            -> dist/apache/hardening.htaccess.optional
   rules/profiles/wordpress.htaccess          -> dist/apache/wordpress.htaccess.optional
+  rules/nginx/hardening.conf                 -> dist/nginx/naab-gate-hardening.conf
 
 Usage: python scripts/build.py [--check]
   --check  validate only; fail if generated files differ from what is on disk.
@@ -44,6 +49,14 @@ def load_registry():
 
 def validate(data):
     errors = []
+    # registry_version is embedded verbatim in every generated BEGIN/END
+    # marker line, so it must be a clean semver-like token (no whitespace,
+    # newlines, or other config-injection characters).
+    version = data.get("registry_version", "")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", str(version)):
+        errors.append(
+            f"bad registry_version {version!r} (expected semver-like X.Y.Z[-pre][+build]; "
+            "it is embedded in generated marker lines)")
     rules = data.get("rules", [])
     ids = [r.get("id", "") for r in rules]
     if len(ids) != len(set(ids)):

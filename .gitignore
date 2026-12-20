@@ -5,6 +5,7 @@ __pycache__/
 
 # Installer backups (never commit; may contain site config)
 *.naabgate-backup-*
+.htaccess.backup
 .htaccess.backup-*
 
 # Release package outputs (built by scripts/package_release.py)

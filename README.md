@@ -9,9 +9,9 @@ application runs — for Apache 2.4 (`.htaccess`) and Nginx (generated `map`+ser
 No database, no PHP runtime, no root access for the Apache edition. Built for personal and
 business websites, WordPress, PHP applications, shared hosting, and VPS/dedicated servers.
 
-**Status:** `1.0.0` stable (prepared on the `release/1.0.0` branch; tag `v1.0.0` and the
-GitHub Release are created from the merged `main` commit of this branch). Verified results:
-build consistency **PASS**; unit tests **27/27**; Apache integration **258/258** (Apache
+**Status:** `1.0.0` stable — tag `v1.0.0` and the GitHub Release are published
+(see [CHANGELOG.md](CHANGELOG.md)). Verified results:
+build consistency **PASS**; unit tests **30/30**; Apache integration **258/258** (Apache
 2.4.72 locally, 2.4.68 on Linux); Nginx integration **238/238**; Linux GitHub Actions
 **successful**. WordPress 7.2 / WooCommerce 11.4.1 staging validation is complete (see
 [docs/en/wordpress.md](docs/en/wordpress.md)) — distinct from the still-outstanding
@@ -21,7 +21,8 @@ long-duration production-like false-positive soak. LiteSpeed/OpenLiteSpeed remai
 ## Quick start
 
 ```bash
-# Backup your .htaccess first!
+python scripts/install.py   # guided interactive mode (asks, shows plan, applies only on "y")
+# Backup your .htaccess first! (or use the subcommands; install auto-backs-up)
 python scripts/install.py install --target /path/to/site/.htaccess       # dry-run plan
 python scripts/install.py install --target /path/to/site/.htaccess --yes # apply (auto-backup)
 
@@ -82,6 +83,7 @@ python scripts/build.py                 # validate registry + regenerate dist/
 python scripts/build.py --check         # CI gate: dist must match registry
 python -m unittest discover -s tests/unit
 python tests/integration/run_apache_tests.py --binary /path/to/httpd   # real Apache required
+python tests/integration/run_nginx_tests.py --binary /path/to/nginx   # real Nginx required
 ```
 
 Rule changes are registry-first: edit `rules/registry/rules.json` (metadata + positive/

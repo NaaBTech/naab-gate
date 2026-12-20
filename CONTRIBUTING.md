@@ -23,12 +23,14 @@
 python scripts/build.py                    # validate + regenerate dist/
 python -m unittest discover -s tests/unit  # registry/build/installer tests
 python tests/integration/run_apache_tests.py --binary /path/to/httpd
+python tests/integration/run_nginx_tests.py --binary /path/to/nginx   # if Nginx output changed
+python scripts/package_release.py --verify                            # archive builds + installer round-trip
 python tests/performance/bench.py --requests 400   # sanity: no cliff-edge regression
 ```
 
-CI (`.github/workflows/ci.yml`) runs build-check, unit tests, the Apache integration
-suite on Linux (`apache2`), and the benchmark as an artifact job. All required checks
-must pass.
+CI (`.github/workflows/ci.yml`) runs build-check, unit tests, documentation-link
+validation, release-packaging validation, the real-Apache and real-Nginx integration
+suites on Linux, and the benchmark as an artifact job. All required checks must pass.
 
 ## Patterns hygiene (learned the hard way — see limitations.md)
 
