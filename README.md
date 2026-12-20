@@ -83,7 +83,7 @@ python scripts/build.py                 # validate registry + regenerate dist/
 python scripts/build.py --check         # CI gate: dist must match registry
 python -m unittest discover -s tests/unit
 python tests/integration/run_apache_tests.py --binary /path/to/httpd   # real Apache required
-python tests/integration/run_nginx_tests.py --binary /path/to/nginx   # real Nginx required
+python tests/integration/run_nginx_tests.py --binary /path/to/nginx    # real Nginx required
 ```
 
 Rule changes are registry-first: edit `rules/registry/rules.json` (metadata + positive/
