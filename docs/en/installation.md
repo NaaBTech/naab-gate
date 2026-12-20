@@ -51,8 +51,8 @@ twice, and warns if it detects another firewall's markers (8G/7G/BBQ).
 ## Option B — manual paste
 
 1. Open `dist/apache/.htaccess` from this repository.
-2. In your site's `.htaccess`, paste the whole block — from `# BEGIN NAAB GATE` to
-   `# END NAAB GATE` — **before** your existing rewrite rules (before the
+2. In your site's `.htaccess`, paste the whole block — from `# BEGIN NaaB GATE` to
+   `# END NaaB GATE` — **before** your existing rewrite rules (before the
    `# BEGIN WordPress` block on WordPress sites).
 3. Save and upload. Do not paste it twice, and do not paste the `.optional` files yet.
 

@@ -8,15 +8,15 @@ _Last updated: 2026-12-20 (final-audit + public-release session). Verify hashes/
 | Release tag | `v1.0.0` → annotated tag object `cb73333…`, target commit `3dac636c9f45928f93af615ec37a4cf143273f59` (rc.2 tag `v0.1.0-rc.2` → `836cf59…` also preserved) |
 | GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v1.0.0 (stable Release; assets: `naab-gate-1.0.0-apache.zip`, `SHA256SUMS` — rebuilt in the final-audit round with the full EN/FA doc set and byte-stable packaging, re-uploaded and download-verified; sha256 recorded in `SHA256SUMS`) |
 | Main commit (at release) | `836cf599d0ee9d3634dc930139009f0e51574770` (merge of PR #1; parents `e12777f` + `a42dce6`) — **the tagged rc.2 commit** |
-| Current main HEAD | `fea8fef478c3be45665572530949ad89b7698efb` (merge of PR #13) — superseded on this branch by the final-audit commits |
-| Active development branch | `qa/final-audit-public` (based on `main` @ `fea8fef`) |
+| Current main HEAD | `dc6ba2f6d5941212b0b86cc943647860f014293c` (merge of PR #14) — superseded on this branch by the naab-casing commits |
+| Active development branch | `qa/naab-casing` (based on `main` @ `dc6ba2f`) |
 | Default branch | `main` (repository made **public** 2026-12-20 immediately after this branch merges and main CI is green — final step of the final-audit round, owner-authorized; description/topics/homepage configured just before the flip) |
-| Latest verified CI runs | main push `50661663802` success @ `fea8fef`; main push `50661108800` success @ `3dac636`; PR #12 run `50660866147` success @ `c54826a` |
+| Latest verified CI runs | main push `50664760043` success @ `dc6ba2f`; PR #14 run `50664639474` success @ `2b7a6ec`; main push `50661663802` success @ `fea8fef` |
 
 ## Verification baseline (exact values)
 
 - Build consistency: PASS (`python scripts/build.py --check`, 32 rules)
-- Unit tests: 30/30 PASS (27 at the 1.0.0 tag commit + 3 final-audit regression tests)
+- Unit tests: 32/32 PASS (27 at the 1.0.0 tag commit + 3 final-audit + 2 brand-spelling regression tests)
 - Apache integration: 258/258 PASS — Apache 2.4.72 (Win64, local) and Apache 2.4.68 (Linux CI)
 - Nginx integration: 238/238 PASS — Nginx 1.31.11 (Windows, local) and Linux CI job
 - WordPress staging: WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed false positives
@@ -58,7 +58,8 @@ _Last updated: 2026-12-20 (final-audit + public-release session). Verify hashes/
 - [x] `qa/simple-ux`: interactive installer mode, EN/FA simple guides, README simplest-path box — merged via PR #11 (`c4364f5`).
 - [x] `release/1.0.0`: stable version alignment, full verification, tag + GitHub Release — merged via PR #12 (`3dac636`), tagged `v1.0.0`, published (assets download-verified).
 - [x] `qa/fix-release-package-nginx`: include dist/nginx files in the release package file list (post-release asset correction, re-uploaded + download-verified) — merged via PR #13 (`fea8fef`).
-- [ ] `qa/final-audit-public`: deep final audit — package completeness/determinism (simple guides + Nginx docs, LF normalization, fixed zip creator system, symlink refusal), installer mixed-EOL fail-closed + clean core-source errors, `registry_version` format validation, stale-doc alignment (roadmap/security/contributing/README), `.gitattributes` LF pinning; then repo configuration (description/topics/homepage, vulnerability reporting) and the public flip — this branch, pending PR CI + merge + green main CI.
+- [x] `qa/final-audit-public`: deep final audit — package completeness/determinism (simple guides + Nginx docs, LF normalization, fixed zip creator system, symlink refusal), installer mixed-EOL fail-closed + clean core-source errors, `registry_version` format validation, stale-doc alignment (roadmap/security/contributing/README), `.gitattributes` LF pinning; then repo configuration (description/topics/homepage, vulnerability reporting) and the public flip — merged via PR #14 (`dc6ba2f`); repository made **public** 2026-12-20, PVR enabled.
+- [ ] `qa/naab-casing`: marker brand spelling `NAAB` → `NaaB` in generated blocks (installer accepts legacy `NAAB` blocks for status/remove, refuses mixed-spelling BEGIN/END), EN/FA docs aligned, release asset rebuilt — this branch, pending PR CI + merge.
 
 ## Blocked milestones
 

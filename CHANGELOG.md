@@ -16,6 +16,11 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
   `.gitattributes` pins LF for text/dist artifacts; `.gitignore` covers the manual
   `.htaccess.backup` from the simple guide. Repository made public (owner-authorized)
   after this audit round; description/topics configured.
+- **Brand spelling:** generated block markers now read `# BEGIN NaaB GATE …` /
+  `# END NaaB GATE …` (previously all-caps `NAAB`). The installer still recognizes
+  legacy `NAAB` blocks installed by 1.0.0 (status/remove/duplicate refusal) and
+  refuses blocks whose BEGIN/END spellings differ. Environment-variable names
+  (`NAAB_GATE_*`) are unchanged technical identifiers. No rule patterns changed.
 
 ## [1.0.0] — 2026-12-20
 
