@@ -28,7 +28,7 @@ python scripts/install.py install --target /path/to/site/.htaccess --yes # apply
 
 curl -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/                                  # 200
 curl -o /dev/null -w "%{http_code}\n" "https://YOUR-SITE/?id=1%20UNION%20SELECT%201"      # 403
-curl -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/.env                               # 403
+curl -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/.env                              # 403
 ```
 
 **Simplest path (no shell needed):** back up `.htaccess`, paste the whole
