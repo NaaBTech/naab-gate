@@ -17,6 +17,7 @@
     {"name": "NG-008 javascript: scheme", "method": "GET", "path": "/?return=javascript:alert(1)"},
     {"name": "NG-008 javascript: scheme with tab", "method": "GET", "path": "/?next=javascript%09:alert(1)"},
     {"name": "NG-009 onerror handler", "method": "GET", "path": "/?x=%3Cimg%20src=x%20onerror=alert(1)%3E"},
+    {"name": "NG-009 onerror handler encoded =", "method": "GET", "path": "/?x=<img%20src=x%20onerror%3Dalert(1)>"},
     {"name": "NG-010 superglobal probe", "method": "GET", "path": "/?x=$_GET[cmd]"},
     {"name": "NG-011 shell_exec encoded paren", "method": "GET", "path": "/api?f=shell_exec%28id%29"},
     {"name": "NG-012 php://filter", "method": "GET", "path": "/?file=php://filter/convert.base64-encode/resource=config"},

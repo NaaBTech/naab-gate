@@ -74,6 +74,8 @@ class RegistryTests(unittest.TestCase):
         self.assertIsNotNone(by_id["NG-006"].search("id=1%20OR%201%3D1"))
         self.assertIsNotNone(by_id["NG-006"].search("user=admin%27%20OR%20%271%27%3D%271"))
         self.assertIsNone(by_id["NG-006"].search("filter=score%3D1"))
+        self.assertIsNotNone(by_id["NG-009"].search("x=<img%20src=x%20onerror%3Dalert(1)>"))
+        self.assertIsNotNone(by_id["NG-027"].search("/p/<img%20src=x%20onerror%3Dalert(1)>"))
         self.assertIsNotNone(by_id["NG-018"].search("/.env.example.secret"))
         self.assertIsNotNone(by_id["NG-018"].search("/.env.production.local"))
         self.assertIsNone(by_id["NG-018"].search("/.env.example"))
@@ -508,6 +510,15 @@ class InstallerTests(unittest.TestCase):
                 install_mod.CORE_BLOCK_SOURCE = old_src
             self.assertEqual(target.read_bytes(), original)
             self.assertEqual(list(pathlib.Path(td).glob("*.naabgate-backup-*")), [])
+
+    def test_atomic_write_leaves_no_temp_files_and_sets_mode(self):
+        import stat
+        with tempfile.TemporaryDirectory() as td:
+            target = pathlib.Path(td) / ".htaccess"
+            install_mod.install(target, apply=True)
+            self.assertEqual([p.name for p in pathlib.Path(td).iterdir()], [".htaccess"])
+            if sys.platform != "win32":
+                self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
 
     def test_crlf_preserved(self):
         with tempfile.TemporaryDirectory() as td:

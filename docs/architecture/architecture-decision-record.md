@@ -102,7 +102,7 @@ PHP companion without redefining rules.
 | Apache 2.4.x, `mod_rewrite`, `.htaccess` enabled, `AllowOverride` permitting rewrite (typical shared hosting) | **Supported** (tested on 2.4.72 Win64 locally; Linux CI via `apache2`) |
 | Apache in subdirectory (block in subdir `.htaccess`) | Supported (integration-tested) |
 | WordPress on Apache (root or subdir) | Staging-validated (WordPress 7.2 + WooCommerce 11.4.1, 56 recorded flows, zero confirmed false positives; basic browser Gutenberg save, plugin/theme ZIP UI, and representative plugin categories smoke-tested; deep composition, settings-save, backup/scan completion, and production-like soak remain outstanding — see `docs/research/wordpress-woocommerce-compatibility.md`) |
-| Nginx (generated `map`+server edition) | **Supported** (tested on Nginx 1.31.11 locally and Linux CI, 238 checks — see [nginx-edition.md](nginx-edition.md)) |
+| Nginx (generated `map`+server edition) | **Supported** (tested on Nginx 1.31.11 locally and Linux CI, 269 checks on current `main`; 238 at `v1.0.0` — see [nginx-edition.md](nginx-edition.md)) |
 | LiteSpeed / OpenLiteSpeed | **Not claimed** — separate verification required (`mod_rewrite` emulation differs) |
 | Caddy, IIS | Not supported (roadmap: independent implementations) |
 | Apache < 2.4, `mod_rewrite` unavailable, `.htaccess` disabled | Not supported (core edition cannot load) |
@@ -128,7 +128,7 @@ ModSecurity/CRS. Full list: `docs/en/limitations.md`.
 ## 7. Consequences
 
 - Maintenance burden concentrates in the registry + corpus; every rule change re-runs unit
-  validation and the Apache integration suite (258 checks at time of writing).
+  validation and the Apache integration suite (288 checks at time of writing).
 - Shared-hosting users get a paste/installer experience with a real rollback path.
 - Server-admin users are pointed at the Advanced documentation instead of a half-supported
   second distribution — an intentional scope cut for 1.x.

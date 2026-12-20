@@ -17,6 +17,12 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
     repeated `backup`/`dump`/`database` keywords (strictly linear scan in Python `re` and PCRE).
   - `NG-007`, `NG-008`, `NG-016`: narrow encoding/separator completeness (`+` after `<script`,
     `%09/%0a/%0d` in `javascript:`, `%255c` double-encoded backslash traversal).
+  - `NG-009`, `NG-027`: match encoded equality (`%3d`) and `%20` whitespace in HTML event-handler
+    attribute assignments (`on[a-z]+(?:\s|%20)*(?:=|%3d)`).
+  - `scripts/install.py`: atomic file writes via temp file + `fsync` + `os.replace` (preserving
+    existing file mode, `0644` for new files, symlink-safe).
+  - Aligned current-facing test-count references (`README.md`, EN/FA Nginx and compatibility docs,
+    ADRs, `DEVELOPMENT-STATUS.md`).
   - `NG-003`, `NG-027`, `NG-103`: added leading separator boundary before `union` so words like
     `reunion select` do not false-positive; synced `+` after `<script` in `NG-027` and `NG-103`.
   - `NG-013`, `NG-023`, `rules/nginx/hardening.conf`: match `.env.*` (excluding templates) in

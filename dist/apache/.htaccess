@@ -69,7 +69,7 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-008]
 # NG-009 HTML event-handler injection in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG009} !^1$
-RewriteCond %{QUERY_STRING} (?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+\s*= [NC]
+RewriteCond %{QUERY_STRING} (?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+(?:\s|%20)*(?:=|%3d) [NC]
 RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-009]
 
 # NG-010 Superglobal access probe in query string [high/high]
@@ -177,7 +177,7 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-026]
 # NG-027 Injection signatures in request URI path [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG027} !^1$
-RewriteRule (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20)+(?:all(?:\s|\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+\s*=|(?:<|%3c)\s*script(?=[\s>/%+])) - [F,E=NAAB_GATE_RULE:NG-027]
+RewriteRule (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20)+(?:all(?:\s|\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+(?:\s|%20)*(?:=|%3d)|(?:<|%3c)\s*script(?=[\s>/%+])) - [F,E=NAAB_GATE_RULE:NG-027]
 
 # NG-028 System binary or passwd path in request URI [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$

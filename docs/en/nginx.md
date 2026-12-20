@@ -90,4 +90,4 @@ the rule via the build tooling conversation in `scripts/build.py`.
 
 `python tests/integration/run_nginx_tests.py --binary /path/to/nginx` runs the
 fixture corpus, full-ruleset negatives, and per-rule isolated positives against
-a real Nginx (238 checks at time of writing).
+a real Nginx (269 checks at time of writing).
