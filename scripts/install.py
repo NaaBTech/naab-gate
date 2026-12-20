@@ -33,10 +33,12 @@ Usage:
 """
 import argparse
 import datetime
+import os
 import pathlib
 import re
 import shutil
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CORE_BLOCK_SOURCE = ROOT / "dist" / "apache" / ".htaccess"
@@ -103,9 +105,37 @@ def _read(target):
 
 
 def _write(target, text_lf, eol):
+    target = pathlib.Path(target)
+    payload = text_lf.replace("\n", eol).encode("utf-8")
+    # Preserve symlink targets rather than replacing the link with a regular file.
+    if target.is_symlink():
+        try:
+            target.write_bytes(payload)
+        except OSError as exc:
+            raise InstallError(f"cannot write {target}: {exc}") from exc
+        return
+    tmp_path = None
     try:
-        pathlib.Path(target).write_bytes(text_lf.replace("\n", eol).encode("utf-8"))
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+        tmp_path = pathlib.Path(tmp_name)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if target.exists():
+            shutil.copymode(target, tmp_path)
+        else:
+            # mkstemp creates 0600; Apache on shared hosting needs world-readable .htaccess.
+            os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, target)
+        tmp_path = None
     except OSError as exc:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
         raise InstallError(f"cannot write {target}: {exc}") from exc
 
 

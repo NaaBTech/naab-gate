@@ -269,7 +269,7 @@
       "category": "xss",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+\\s*=",
+      "pattern": "(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+(?:\\s|%20)*(?:=|%3d)",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -285,7 +285,8 @@
       ],
       "positive_examples": [
         "x=%3Cimg%20src=x%20onerror=alert(1)%3E",
-        "x=<svg onload=alert(1)>"
+        "x=<svg onload=alert(1)>",
+        "x=<img%20src=x%20onerror%3Dalert(1)>"
       ],
       "negative_examples": [
         "switch=on&level=3",
@@ -817,7 +818,7 @@
       "category": "injection-signature",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])union(?:\\s|\\+|%20)+(?:all(?:\\s|\\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+\\s*=|(?:<|%3c)\\s*script(?=[\\s>/%+]))",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])union(?:\\s|\\+|%20)+(?:all(?:\\s|\\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+(?:\\s|%20)*(?:=|%3d)|(?:<|%3c)\\s*script(?=[\\s>/%+]))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,

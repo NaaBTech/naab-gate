@@ -4,7 +4,7 @@
 |---|---|
 | Status | Accepted (implemented 2026-12-20) |
 | Context | Charter §12: future editions require research, design decision, independent test suite. The 0.1.0-rc.2 ADR deferred Nginx pending exactly this work. |
-| Evidence | `tests/integration/run_nginx_tests.py` against real Nginx 1.31.11 (Windows local) and the `nginx-integration` CI job (Linux): **238 checks PASS** (fixtures, full-ruleset registry negatives, per-rule isolated positives, bots module, hardening snippet). |
+| Evidence | `tests/integration/run_nginx_tests.py` against real Nginx 1.31.11 (Windows local) and the `nginx-integration` CI job (Linux): **269 checks PASS** on current `main` (238 at `v1.0.0`) (fixtures, full-ruleset registry negatives, per-rule isolated positives, bots module, hardening snippet). |
 
 ## Decision
 
