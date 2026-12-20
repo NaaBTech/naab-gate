@@ -8,10 +8,10 @@ _Last updated: 2026-12-20 (final-audit + public-release session). Verify hashes/
 | Release tag | `v1.0.0` → annotated tag object `cb73333…`, target commit `3dac636c9f45928f93af615ec37a4cf143273f59` (rc.2 tag `v0.1.0-rc.2` → `836cf59…` also preserved) |
 | GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v1.0.0 (stable Release; assets: `naab-gate-1.0.0-apache.zip`, `SHA256SUMS` — rebuilt in the final-audit round with the full EN/FA doc set and byte-stable packaging, re-uploaded and download-verified; sha256 recorded in `SHA256SUMS`) |
 | Main commit (at release) | `836cf599d0ee9d3634dc930139009f0e51574770` (merge of PR #1; parents `e12777f` + `a42dce6`) — **the tagged rc.2 commit** |
-| Current main HEAD | `5d2803f5fe9a77f39db63b334e7c9b91d7174520` (merge of PR #15) — superseded on this branch by the spelling-refinement commits |
-| Active development branch | `qa/naab-gate-spelling` (based on `main` @ `5d2803f`) |
+| Current main HEAD | `8c852b47443fd2947d27374e58e30fd3befe139e` (merge of PR #16) — superseded on this branch by the hybrid-spelling removal commits |
+| Active development branch | `qa/remove-hybrid-spelling` (based on `main` @ `8c852b4`) |
 | Default branch | `main` (repository made **public** 2026-12-20 immediately after this branch merges and main CI is green — final step of the final-audit round, owner-authorized; description/topics/homepage configured just before the flip) |
-| Latest verified CI runs | main push `50665970966` success @ `5d2803f`; PR #15 run `50665846107` success @ `a5efd2d`; main push `50664760043` success @ `dc6ba2f` |
+| Latest verified CI runs | main push `50666580778` success @ `8c852b4`; PR #16 run `50666447950` success @ `2c3e452`; main push `50665970966` success @ `5d2803f` |
 
 ## Verification baseline (exact values)
 
@@ -60,7 +60,8 @@ _Last updated: 2026-12-20 (final-audit + public-release session). Verify hashes/
 - [x] `qa/fix-release-package-nginx`: include dist/nginx files in the release package file list (post-release asset correction, re-uploaded + download-verified) — merged via PR #13 (`fea8fef`).
 - [x] `qa/final-audit-public`: deep final audit — package completeness/determinism (simple guides + Nginx docs, LF normalization, fixed zip creator system, symlink refusal), installer mixed-EOL fail-closed + clean core-source errors, `registry_version` format validation, stale-doc alignment (roadmap/security/contributing/README), `.gitattributes` LF pinning; then repo configuration (description/topics/homepage, vulnerability reporting) and the public flip — merged via PR #14 (`dc6ba2f`); repository made **public** 2026-12-20, PVR enabled.
 - [x] `qa/naab-casing`: marker brand spelling `NAAB` → `NaaB` in generated blocks (installer accepts legacy `NAAB` blocks, refuses mixed-spelling BEGIN/END), EN/FA docs aligned — merged via PR #15 (`5d2803f`), release asset rebuilt + download-verified.
-- [ ] `qa/naab-gate-spelling`: owner refinement — display name `NaaB Gate` throughout prose; generated machine markers uppercase `NAAB GATE` (installer still accepts intermediate `NaaB GATE` blocks, refuses mixed BEGIN/END), EN/FA docs aligned, release asset rebuilt — this branch, pending PR CI + merge.
+- [x] `qa/naab-gate-spelling`: owner refinement — display name `NaaB Gate` throughout prose; generated machine markers uppercase `NAAB GATE`, EN/FA docs aligned — merged via PR #16 (`8c852b4`), release asset rebuilt + download-verified.
+- [ ] `qa/remove-hybrid-spelling`: eliminate the intermediate mixed-case marker spelling everywhere — installer grammar accepts only `NAAB GATE` (other spellings refused fail-closed as near-match candidates), docs/records scrubbed, release asset rebuilt — this branch, pending PR CI + merge.
 
 ## Blocked milestones
 

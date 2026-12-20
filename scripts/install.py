@@ -18,14 +18,13 @@ Principles:
     created on refusal.
   - Block boundaries are parsed by a marker state machine (core / bots /
     hardening / wordpress kinds, exact version-matched END lines).
-    Malformed, duplicate, nested, orphan, or unterminated NaaB GATE
+    Malformed, duplicate, nested, orphan, or unterminated NAAB GATE
     markers of any kind are refused — optional-module markers (e.g.
-    `# END NaaB GATE HARDENING`) are never mistaken for the core terminator.
+    `# END NAAB GATE HARDENING`) are never mistaken for the core terminator.
     Generated machine markers use the uppercase NAAB GATE spelling
     (matching the BEGIN/END grammar; the display name elsewhere is
-    NaaB Gate). The intermediate NaaB GATE spelling from a brief 1.0.0
-    archive build is also recognized for status/remove, but a block's
-    BEGIN/END spellings must match each other.
+    NaaB Gate). Blocks written with any other marker spelling are
+    near-match candidates and are refused fail-closed.
 
 Usage:
   python scripts/install.py install --target /path/to/.htaccess [--yes]
@@ -43,9 +42,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CORE_BLOCK_SOURCE = ROOT / "dist" / "apache" / ".htaccess"
 # Strict accepted marker prefix: exactly `# BEGIN NAAB GATE` /
 # `# END NAAB GATE`, one literal space before any rest, no indentation.
-# The intermediate `NaaB` brand token (brief 1.0.0 archive build) is also
-# accepted; BEGIN/END brands must match each other.
-STRICT_MARKER_RE = re.compile(r"^# (?P<action>BEGIN|END) (?P<brand>NAAB|NaaB) GATE(?: (?P<rest>\S.*))?$")
+STRICT_MARKER_RE = re.compile(r"^# (BEGIN|END) NAAB GATE(?: (?P<rest>\S.*))?$")
 UTF8_BOM = b"\xef\xbb\xbf"
 _VERSION = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
 VERSION_RE = re.compile(_VERSION)
@@ -165,8 +162,7 @@ def _find_block(text):
     (altered spacing/case/indentation or attached suffixes), unknown marker
     kinds (including BEGIN lines with trailing garbage), orphan END (any
     kind, including non-versioned like `# END NAAB GATE RC1`), nested BEGIN,
-    mismatched END kind/version, mismatched BEGIN/END brand spelling
-    (NAAB vs intermediate NaaB), duplicate blocks of any managed kind, or
+    mismatched END kind/version, duplicate blocks of any managed kind, or
     EOF inside a block.
     """
     core_span = None
@@ -185,9 +181,7 @@ def _find_block(text):
                     "('# BEGIN NAAB GATE ...' / '# END NAAB GATE ...'); refusing to modify")
         line_end = offset + len(line)
         if m:
-            action = m.group("action")
-            brand = m.group("brand")
-            rest = m.group("rest") or ""
+            action, rest = m.group(1), (m.group("rest") or "")
             if action == "BEGIN":
                 kind, version = _classify_begin(rest)
                 if kind is None:
@@ -200,7 +194,7 @@ def _find_block(text):
                     raise InstallError(
                         f"malformed NaaB Gate markers: duplicate {kind} blocks; refusing to modify")
                 seen_kinds.add(kind)
-                current = (kind, version, offset, brand)
+                current = (kind, version, offset)
             else:  # END
                 if current is None:
                     raise InstallError(
@@ -214,15 +208,13 @@ def _find_block(text):
                 else:
                     raise InstallError(
                         f"malformed NaaB Gate markers: unknown END marker line {line.strip()!r}; refusing to modify")
-                want_kind, want_version, start, want_brand = current
-                ok = brand == want_brand and (
-                    (end_kind == want_kind) if want_kind in ("hardening", "wordpress profile") else (
-                        end_kind == "versioned" and want_kind in ("core", "bots") and end_version == want_version))
+                want_kind, want_version, start = current
+                ok = (end_kind == want_kind) if want_kind in ("hardening", "wordpress profile") else (
+                    end_kind == "versioned" and want_kind in ("core", "bots") and end_version == want_version)
                 if not ok:
                     raise InstallError(
                         f"malformed NaaB Gate markers: END line {line.strip()!r} does not match "
-                        f"open {want_kind} block (version {want_version}, brand spelling '{want_brand} GATE'); "
-                        "refusing to modify")
+                        f"open {want_kind} block (version {want_version}); refusing to modify")
                 if want_kind == "core":
                     core_span = {"start": start, "end": line_end, "version": want_version}
                 current = None
