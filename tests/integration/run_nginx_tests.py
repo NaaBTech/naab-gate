@@ -233,7 +233,15 @@ def main():
         print("[core] dist maps+server includes")
         inst.set_includes(core_maps, core_server); inst.reload()
         run_cases(inst, fixtures["core_block"], True, results, "core/block")
-        run_cases(inst, fixtures["core_allow"], False, results, "core/allow")
+        # CONNECT is rejected by the server core before rewrite-phase rules on
+        # both engines, but with different statuses (Apache 400, Nginx 405).
+        # The shared fixture asserts Apache's 400; accept either here — what
+        # matters is that it is not a 403 from a NaaB Gate rule.
+        core_allow = [dict(c) for c in fixtures["core_allow"]]
+        for c in core_allow:
+            if c["method"] == "CONNECT":
+                c["expect_status"] = [400, 405]
+        run_cases(inst, core_allow, False, results, "core/allow")
 
         print("[registry] negatives full-current, positives isolated per rule")
         run_cases(inst, registry_cases(core_rules, positives=False), False, results, "registry/core-negatives")
