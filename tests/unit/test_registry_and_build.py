@@ -96,8 +96,10 @@ class DistTests(unittest.TestCase):
                 self.assertNotIn(f"E=NAAB_GATE_RULE:{r['id']}", self.core_text)
 
     def test_markers_and_mechanism_warnings(self):
-        self.assertIn("# BEGIN NAAB GATE", self.core_text)
-        self.assertIn("# END NAAB GATE", self.core_text)
+        self.assertIn("# BEGIN NaaB GATE", self.core_text)
+        self.assertIn("# END NaaB GATE", self.core_text)
+        self.assertNotIn("# BEGIN NAAB GATE", self.core_text)
+        self.assertNotIn("# END NAAB GATE", self.core_text)
         self.assertIn("does NOT inspect the request body", self.core_text)
         self.assertIn("E=NAAB_GATE_DISABLE:1", self.core_text)
         self.assertNotIn("SetEnv NAAB_GATE", self.core_text)
@@ -199,7 +201,7 @@ class InteractiveInstallerTests(unittest.TestCase):
             target.write_bytes(original)
             rc, _ = self._run(str(target), [str(target), "1", "y"])
             self.assertEqual(rc, 0)
-            self.assertIn(b"# BEGIN NAAB GATE", target.read_bytes())
+            self.assertIn(b"# BEGIN NaaB GATE", target.read_bytes())
             rc, _ = self._run(str(target), [str(target), "3", "y"])
             self.assertEqual(rc, 0)
             self.assertEqual(target.read_bytes(), original)
@@ -221,7 +223,7 @@ class InstallerTests(unittest.TestCase):
 
             install_mod.install(target, apply=True)
             after = target.read_text(encoding="utf-8")
-            self.assertIn("# BEGIN NAAB GATE", after)
+            self.assertIn("# BEGIN NaaB GATE", after)
             self.assertIn(original, after)  # unrelated rules preserved verbatim
             self.assertEqual(install_mod.status(target)["installed"], True)
 
@@ -232,6 +234,7 @@ class InstallerTests(unittest.TestCase):
             result = install_mod.remove(target, apply=True)
             self.assertTrue(result["backup"].exists())
             restored = target.read_text(encoding="utf-8")
+            self.assertNotIn("NaaB GATE", restored)
             self.assertNotIn("NAAB GATE", restored)
             self.assertEqual(restored, original)  # byte-for-byte round-trip
 
@@ -248,6 +251,8 @@ class InstallerTests(unittest.TestCase):
     def test_malformed_markers_refused(self):
         # Audit rc1 P1 + rc2: every ambiguous marker structure must refuse
         # both install and remove, leaving the file byte-identical.
+        # Fixtures below intentionally use the legacy all-caps NAAB spelling
+        # (pre-rename blocks): the grammar must still parse/refuse them.
         core_begin = "# BEGIN NAAB GATE 0.1.0-rc.1 [CORE]\n"
         hardening_block = ("# BEGIN NAAB GATE HARDENING (optional companion module)\n"
                            "Options -Indexes\n# END NAAB GATE HARDENING\n")
@@ -369,8 +374,8 @@ class InstallerTests(unittest.TestCase):
             install_mod.remove(target, apply=True)
             after = target.read_text(encoding="utf-8")
             self.assertNotIn("[CORE]", after)
-            self.assertIn("# BEGIN NAAB GATE HARDENING", after)
-            self.assertIn("# END NAAB GATE HARDENING", after)
+            self.assertIn("# BEGIN NaaB GATE HARDENING", after)
+            self.assertIn("# END NaaB GATE HARDENING", after)
 
     def test_bom_refused_fail_closed(self):
         # Apache itself 500s on BOM-prefixed .htaccess; installer must refuse
@@ -406,6 +411,40 @@ class InstallerTests(unittest.TestCase):
                     self.assertEqual(list(pathlib.Path(td).glob("*.naabgate-backup-*")), [])
                     st = install_mod.status(target)
                     self.assertIn("mixes line endings", st["malformed"] or "")
+
+    def test_legacy_naab_spelling_block_recognized_and_removable(self):
+        # Brand rename: blocks installed by earlier 1.0.0 builds use the
+        # legacy all-caps NAAB marker spelling; status must recognize them,
+        # duplicate install must refuse, and remove must work.
+        with tempfile.TemporaryDirectory() as td:
+            target = pathlib.Path(td) / ".htaccess"
+            target.write_bytes(
+                b"# WP\nRewriteEngine On\n"
+                b"# BEGIN NAAB GATE 1.0.0 [CORE]\nRewriteEngine On\n# END NAAB GATE 1.0.0\n")
+            st = install_mod.status(target)
+            self.assertTrue(st["installed"])
+            self.assertEqual(st["version"], "1.0.0")
+            with self.assertRaises(install_mod.InstallError):
+                install_mod.install(target, apply=True)
+            install_mod.remove(target, apply=True)
+            self.assertEqual(target.read_bytes(), b"# WP\nRewriteEngine On\n")
+
+    def test_marker_brand_spelling_must_match(self):
+        # BEGIN/END brand spellings must match (NaaB vs legacy NAAB); a
+        # mixed-spelling block is malformed and refused fail-closed.
+        for text in (
+            "# BEGIN NaaB GATE 1.0.0 [CORE]\nRewriteEngine On\n# END NAAB GATE 1.0.0\n",
+            "# BEGIN NAAB GATE 1.0.0 [CORE]\nRewriteEngine On\n# END NaaB GATE 1.0.0\n",
+        ):
+            with self.subTest(text=text.splitlines()[0]):
+                with tempfile.TemporaryDirectory() as td:
+                    target = pathlib.Path(td) / ".htaccess"
+                    target.write_text(text, encoding="utf-8")
+                    st = install_mod.status(target)
+                    self.assertFalse(st["installed"])
+                    self.assertIn("does not match", st["malformed"] or "")
+                    with self.assertRaises(install_mod.InstallError):
+                        install_mod.remove(target, apply=True)
 
     def test_missing_companion_fails_build(self):
         # Audit rc1 P2: build/--check must fail closed when a required

@@ -9,9 +9,14 @@ python scripts/install.py remove  --target /path/to/.htaccess --yes
 python scripts/install.py install --target /path/to/.htaccess --yes
 ```
 
-Manually: replace the text between `# BEGIN NAAB GATE … [CORE]` and `# END NAAB GATE`
+Manually: replace the text between `# BEGIN NaaB GATE … [CORE]` and `# END NaaB GATE`
 with the new `dist/apache/.htaccess` block. The optional modules update the same way
 (each has its own markers). Never stack two versions of the block.
+
+Note: blocks installed by earlier builds use the legacy `# BEGIN NAAB GATE …`
+spelling. The installer still recognizes and removes those blocks; new installs
+write `# BEGIN NaaB GATE …`. When updating manually, replace the whole legacy
+block with the new block (do not just rename its marker lines).
 
 Breaking-change policy: rule IDs are stable once released. A rule whose pattern changes
 semantically keeps its ID only if its positive/negative corpus intent is unchanged;

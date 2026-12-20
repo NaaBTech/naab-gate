@@ -11,7 +11,7 @@ business websites, WordPress, PHP applications, shared hosting, and VPS/dedicate
 
 **Status:** `1.0.0` stable — tag `v1.0.0` and the GitHub Release are published
 (see [CHANGELOG.md](CHANGELOG.md)). Verified results:
-build consistency **PASS**; unit tests **30/30**; Apache integration **258/258** (Apache
+build consistency **PASS**; unit tests **32/32**; Apache integration **258/258** (Apache
 2.4.72 locally, 2.4.68 on Linux); Nginx integration **238/238**; Linux GitHub Actions
 **successful**. WordPress 7.2 / WooCommerce 11.4.1 staging validation is complete (see
 [docs/en/wordpress.md](docs/en/wordpress.md)) — distinct from the still-outstanding
