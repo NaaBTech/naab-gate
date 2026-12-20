@@ -43,7 +43,7 @@ It should show **403 Forbidden**. If your homepage also shows 403 or 500, see
 ## Something broke?
 
 1. **Undo instantly:** restore your `.htaccess.backup` from Step 1 (or delete the pasted
-   block between `# BEGIN NaaB GATE` and `# END NaaB GATE`).
+   block between `# BEGIN NAAB GATE` and `# END NAAB GATE`).
 2. **Is NaaB Gate the cause?** Add this *before* the block, save, reload the broken page:
 
    ```apache
