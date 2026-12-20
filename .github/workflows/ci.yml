@@ -41,6 +41,22 @@ jobs:
       - name: Integration tests against real Apache
         run: python tests/integration/run_apache_tests.py --binary /usr/sbin/apache2
 
+  nginx-integration:
+    name: Nginx integration tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Nginx
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nginx
+          nginx -v
+      - name: Integration tests against real Nginx
+        run: python tests/integration/run_nginx_tests.py --binary /usr/sbin/nginx
+
   performance:
     name: Benchmark (informational artifact)
     runs-on: ubuntu-latest
