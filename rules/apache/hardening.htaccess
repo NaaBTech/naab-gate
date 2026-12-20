@@ -1,4 +1,4 @@
-# BEGIN NAAB GATE HARDENING (optional companion module)
+# BEGIN NaaB GATE HARDENING (optional companion module)
 # NaaB Gate - Apache Hardening - (c) NaaB Tech
 #
 # This file is OPTIONAL and SEPARATE from the core request firewall.
@@ -90,4 +90,4 @@ Options -Indexes
     Header always set Strict-Transport-Security "max-age=63072000" "expr=%{HTTPS} == 'on'"
 </IfModule>
 
-# END NAAB GATE HARDENING
+# END NaaB GATE HARDENING
