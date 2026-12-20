@@ -8,7 +8,7 @@ Last updated: 2026-12-18. Canonical status snapshot lives in
 ### 0.1.0-rc.2 (2026-12-18) — current candidate
 - Tag `v0.1.0-rc.2` → `836cf59` (private GitHub Pre-release with Apache archive + SHA256SUMS).
 - 29 core rules + 3 optional bot rules; Apache 2.4 `.htaccess` edition.
-- Verified: build consistency, 21/21 unit, 258/258 Apache integration (Windows + Linux CI),
+- Verified: build consistency, 27/27 unit, 258/258 Apache integration (Windows + Linux CI),
   WordPress 7.2 / WooCommerce 11.4.1 staging flows (56 recorded, zero confirmed false positives).
 
 ## Next: 1.0.0 readiness (in priority order)

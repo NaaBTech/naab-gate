@@ -10,7 +10,7 @@ block generated from a tested rule registry. Built for personal and business web
 WordPress, PHP applications, shared hosting, and VPS/dedicated servers.
 
 **Status:** `0.1.0-rc.2` release candidate (**untagged and unpublished pending owner
-approval**). Verified results: build consistency **PASS**; unit tests **21/21**; Apache
+approval**). Verified results: build consistency **PASS**; unit tests **27/27**; Apache
 integration **258/258** (Apache 2.4.72 locally and Apache 2.4.68 on Linux); Linux GitHub
 Actions **successful** for this candidate (compatibility/documentation work is on the
 `qa/0.1.0-rc.2-compatibility` branch). WordPress 7.2 and WooCommerce 11.4.1 staging
@@ -31,6 +31,12 @@ curl -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/                        
 curl -o /dev/null -w "%{http_code}\n" "https://YOUR-SITE/?id=1%20UNION%20SELECT%201"      # 403
 curl -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/.env                               # 403
 ```
+
+**Simplest path (no shell needed):** back up `.htaccess`, paste the whole
+`dist/apache/.htaccess` at the top of your site's `.htaccess`, done — ignore all
+`.optional` files. Full beginner walkthrough (EN/FA):
+[docs/en/simple-guide.md](docs/en/simple-guide.md) ·
+[docs/fa/simple-guide.md](docs/fa/simple-guide.md)
 
 Manual install, updating, and rollback: [docs/en/installation.md](docs/en/installation.md).
 
@@ -56,6 +62,7 @@ percent; reproduced by `python tests/performance/bench.py`.
 
 | Topic | English | فارسی |
 |---|---|---|
+| Simple guide (start here) | [docs/en/simple-guide.md](docs/en/simple-guide.md) | [docs/fa/simple-guide.md](docs/fa/simple-guide.md) |
 | Installation | [docs/en/installation.md](docs/en/installation.md) | [docs/fa/installation.md](docs/fa/installation.md) |
 | Configuration & exclusions | [docs/en/configuration.md](docs/en/configuration.md) | [docs/fa/configuration.md](docs/fa/configuration.md) |
 | Limitations | [docs/en/limitations.md](docs/en/limitations.md) | [docs/fa/limitations.md](docs/fa/limitations.md) |

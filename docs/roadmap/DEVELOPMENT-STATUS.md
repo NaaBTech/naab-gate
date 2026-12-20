@@ -16,7 +16,7 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 ## Verification baseline (exact values)
 
 - Build consistency: PASS (`python scripts/build.py --check`, 32 rules)
-- Unit tests: 21/21 PASS
+- Unit tests: 27/27 PASS
 - Apache integration: 258/258 PASS — Apache 2.4.72 (Win64, local) and Apache 2.4.68 (Linux CI)
 - WordPress staging: WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed false positives
 - WooCommerce: 11.4.1 — shop/cart/checkout (COD test gateway)/registration/REST/webhook/admin all PASS in staging
@@ -52,8 +52,9 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
       completion evidence, Wordfence scan stepping, UpdraftPlus backup progression — merged via PR #8 (`6727e6f`).
 - [x] `qa/nginx-edition`: generated Nginx maps/server edition from the canonical registry,
       real-Nginx suite (238 checks), CI job, EN/FA docs + ADR — merged via PR #9 (`18a0c85`).
-- [ ] `qa/deep-audit-fixes`: full-project deep audit fixes (installer OSError handling,
-      registry config-injection validation, link-checker target parsing, stale counts) — this branch, pending PR CI + merge.
+- [x] `qa/deep-audit-fixes`: full-project deep audit fixes (installer OSError handling,
+      registry config-injection validation, link-checker target parsing, stale counts) — merged via PR #10 (`2a0d75f`).
+- [ ] `qa/simple-ux`: interactive installer mode, EN/FA simple guides, README simplest-path box — this branch, pending PR CI + merge.
 
 ## Blocked milestones
 

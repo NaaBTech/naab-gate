@@ -156,6 +156,43 @@ class CheckLinksTests(unittest.TestCase):
                          ["docs/x.md", "docs/y.md", "https://example.com", "#anchor"])
 
 
+class InteractiveInstallerTests(unittest.TestCase):
+    def _run(self, target, answers):
+        it = iter(answers)
+        out = []
+        rc = install_mod.run_interactive(input_fn=lambda _p="": next(it), print_fn=out.append)
+        return rc, "\n".join(out)
+
+    def test_status_flow(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = str(pathlib.Path(td) / ".htaccess")
+            rc, out = self._run(target, [target, "2"])
+            self.assertEqual(rc, 0)
+            self.assertIn("installed: False", out)
+
+    def test_install_decline_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = pathlib.Path(td) / ".htaccess"
+            target.write_text("# WP\nRewriteEngine On\n", encoding="utf-8")
+            rc, out = self._run(str(target), [str(target), "1", "n"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(target.read_text(encoding="utf-8"), "# WP\nRewriteEngine On\n")
+            self.assertEqual(list(pathlib.Path(td).glob("*.naabgate-backup-*")), [])
+            self.assertIn("No changes made", out)
+
+    def test_install_accept_then_remove_accept_roundtrip(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = pathlib.Path(td) / ".htaccess"
+            original = b"# WP\r\nRewriteEngine On\r\n"
+            target.write_bytes(original)
+            rc, _ = self._run(str(target), [str(target), "1", "y"])
+            self.assertEqual(rc, 0)
+            self.assertIn(b"# BEGIN NAAB GATE", target.read_bytes())
+            rc, _ = self._run(str(target), [str(target), "3", "y"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(target.read_bytes(), original)
+
+
 class InstallerTests(unittest.TestCase):
     def _write(self, directory, content):
         target = pathlib.Path(directory) / ".htaccess"

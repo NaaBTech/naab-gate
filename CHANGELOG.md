@@ -6,6 +6,10 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
 ## [Unreleased]
 
+- **Simpler onboarding:** interactive installer mode (`python scripts/install.py` with no
+  arguments — guided prompts, plan-first, explicit confirmation), one-page simple guides
+  in English/Persian (`docs/en/simple-guide.md`, `docs/fa/simple-guide.md`), and a
+  "simplest path" box in the README. No rules or behavior changed.
 - **Nginx edition** (generated from the same registry): `dist/nginx/naab-gate-maps.conf` +
   `naab-gate-server.conf` (http/server includes), optional bots maps/server files, and an
   optional hardening snippet. Verified against real Nginx 1.31.11 locally (238 checks:
