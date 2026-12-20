@@ -16,7 +16,7 @@ _Last updated: 2026-12-18 (autonomous charter session). Verify hashes/runs live 
 ## Verification baseline (exact values)
 
 - Build consistency: PASS (`python scripts/build.py --check`, 32 rules)
-- Unit tests: 21/21 PASS
+- Unit tests: 27/27 PASS
 - Apache integration: 258/258 PASS — Apache 2.4.72 (Win64, local) and Apache 2.4.68 (Linux CI)
 - WordPress staging: WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed false positives
 - WooCommerce: 11.4.1 — shop/cart/checkout (COD test gateway)/registration/REST/webhook/admin all PASS in staging
