@@ -18,7 +18,7 @@ _Last updated: 2026-12-20 (final-audit + public-release session). Verify hashes/
 - Build consistency: PASS (`python scripts/build.py --check`, 32 rules)
 - Unit tests: 39/39 PASS (27 at original 1.0.0 + 3 final-audit + 2 brand-spelling + 7 deep-audit/parity regression tests)
 - Apache integration: 309/309 PASS — Apache 2.4.54 (Win64, local); 288/288 at `v1.0.0` @ `ea80694`
-- Nginx integration: 269/269 PASS on `v1.0.0` @ `ea80694` (Linux CI; PR CI updates count for this branch)
+- Nginx integration: 290/290 PASS — Linux CI (269/269 at `v1.0.0` @ `ea80694`)
 - WordPress staging: WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed false positives
 - WooCommerce: 11.4.1 — shop/cart/checkout (COD test gateway)/registration/REST/webhook/admin all PASS in staging
 - Release asset: downloaded post-publish, checksum MATCH, extracted installer install/status/remove byte-exact PASS

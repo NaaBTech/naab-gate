@@ -12,9 +12,9 @@ business websites, WordPress, PHP applications, shared hosting, and VPS/dedicate
 **Status:** `1.0.0` stable — tag `v1.0.0` and the GitHub Release are published
 (see [CHANGELOG.md](CHANGELOG.md)). Latest verified `main` suite results (post-1.0.0
 audit fixes, see `[Unreleased]` in `CHANGELOG.md`):
-build consistency **PASS**; unit tests **38/38**; Apache integration **288/288** (Apache
-2.4.54 locally, 2.4.68 on Linux); Nginx integration **269/269**; Linux GitHub Actions
-**successful**. *(At the tagged `v1.0.0` commit: 27/27 unit, 258/258 Apache, 238/238 Nginx.)*
+build consistency **PASS**; unit tests **39/39**; Apache integration **309/309** (Apache
+2.4.54 locally, 2.4.68 on Linux); Nginx integration **290/290**; Linux GitHub Actions
+**successful**. *(At the tagged `v1.0.0` commit `ea80694`: 38/38 unit, 288/288 Apache, 269/269 Nginx.)*
 WordPress 7.2 / WooCommerce 11.4.1 staging validation is complete (see
 [docs/en/wordpress.md](docs/en/wordpress.md)) — distinct from the still-outstanding
 long-duration production-like false-positive soak. LiteSpeed/OpenLiteSpeed remain
@@ -91,6 +91,13 @@ python tests/integration/run_nginx_tests.py --binary /path/to/nginx    # real Ng
 Rule changes are registry-first: edit `rules/registry/rules.json` (metadata + positive/
 negative examples), run the build, then the Apache integration suite. A rule that blocks
 more attacks but breaks legitimate traffic is a regression, not an improvement.
+
+## Community & security
+
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Security policy & vulnerability reporting: [SECURITY.md](SECURITY.md)
+- Code of Conduct (organization default): [CODE_OF_CONDUCT.md](https://github.com/NaaBTech/.github/blob/main/CODE_OF_CONDUCT.md)
+- Support (organization default): [SUPPORT.md](https://github.com/NaaBTech/.github/blob/main/SUPPORT.md)
 
 ## License
 

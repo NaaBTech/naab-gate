@@ -1,9 +1,16 @@
 # Contributing to NaaB Gate
 
+This guide adds repository-specific rules on top of the NaaB Tech organization defaults
+([CONTRIBUTING.md](https://github.com/NaaBTech/.github/blob/main/CONTRIBUTING.md)).
+Participation is governed by the organization
+[Code of Conduct](https://github.com/NaaBTech/.github/blob/main/CODE_OF_CONDUCT.md);
+for usage questions see
+[SUPPORT.md](https://github.com/NaaBTech/.github/blob/main/SUPPORT.md).
+
 ## Ground rules
 
 - **Registry-first.** Rules live in `rules/registry/rules.json`. Never hand-edit
-  `dist/apache/` rule blocks; run `python scripts/build.py` to regenerate.
+  `dist/apache/` or `dist/nginx/` rule blocks; run `python scripts/build.py` to regenerate.
 - **Every rule carries evidence.** A new or changed rule needs: detection rationale,
   severity/confidence, compatibility notes, known false-positive scenarios, and at least
   one positive and one negative corpus example (registry) — plus, for core rules, an
@@ -51,4 +58,4 @@ under `[Unreleased]`.
 
 False positives are bugs: include the exact request (method, URL, relevant headers —
 redact secrets), the rule ID you identified, and what the application was doing.
-Security vulnerabilities in NaaB Gate itself: see SECURITY.md (do not open a public issue).
+Security vulnerabilities in NaaB Gate itself: see [SECURITY.md](SECURITY.md) (do not open a public issue).
