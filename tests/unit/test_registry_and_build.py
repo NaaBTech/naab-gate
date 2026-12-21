@@ -125,6 +125,11 @@ class DistTests(unittest.TestCase):
         self.assertIn("does NOT inspect the request body", self.core_text)
         self.assertIn("E=NAAB_GATE_DISABLE:1", self.core_text)
         self.assertNotIn("SetEnv NAAB_GATE", self.core_text)
+        # Every rule_pattern RewriteRule (NG-027) must carry [NC] for parity
+        # with RewriteCond [NC] and Nginx ~*.
+        ng027_lines = [ln for ln in self.core_text.splitlines() if "E=NAAB_GATE_RULE:NG-027]" in ln]
+        self.assertEqual(len(ng027_lines), 1, ng027_lines)
+        self.assertIn("[NC,F,E=NAAB_GATE_RULE:NG-027]", ng027_lines[0])
 
     def test_hsts_active_directive_is_host_only(self):
         # Audit rc1 P1 + rc2 P2: shipped default must be host-only; the
@@ -519,6 +524,23 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual([p.name for p in pathlib.Path(td).iterdir()], [".htaccess"])
             if sys.platform != "win32":
                 self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
+
+    def test_atomic_write_temp_prefix_matches_ht_deny(self):
+        # If a crash interrupts _write() on Apache, a temp file starting with
+        # ".ht" stays protected by Apache's default <FilesMatch "^\.ht"> deny.
+        from unittest import mock
+        captured = {}
+        real_mkstemp = install_mod.tempfile.mkstemp
+
+        def spy_mkstemp(*args, **kwargs):
+            captured["prefix"] = kwargs.get("prefix", "")
+            return real_mkstemp(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as td:
+            target = pathlib.Path(td) / ".htaccess"
+            with mock.patch.object(install_mod.tempfile, "mkstemp", side_effect=spy_mkstemp):
+                install_mod.install(target, apply=True)
+        self.assertTrue(captured["prefix"].startswith(".ht"), captured)
 
     def test_crlf_preserved(self):
         with tempfile.TemporaryDirectory() as td:

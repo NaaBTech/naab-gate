@@ -147,7 +147,8 @@ def render_block(rules, version, optional):
         if rule.get("apache_match") == "rule_pattern":
             # Pattern matches the per-directory local path (no leading slash,
             # no query string) — see NG-027 rationale in the registry.
-            lines.append(f"RewriteRule {rule['pattern']} - [F,E=NAAB_GATE_RULE:{rule['id']}]")
+            # [NC] is required for parity with RewriteCond [NC] and Nginx ~*.
+            lines.append(f"RewriteRule {rule['pattern']} - [NC,F,E=NAAB_GATE_RULE:{rule['id']}]")
         else:
             lines.append(f"RewriteCond %{{{rule['target']}}} {rule['pattern']} [NC]")
             lines.append(f"RewriteRule .* - [F,E=NAAB_GATE_RULE:{rule['id']}]")

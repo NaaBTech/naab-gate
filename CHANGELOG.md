@@ -6,6 +6,25 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
 ## [Unreleased]
 
+- **Critical Apache/Nginx parity & final hardening:**
+  - `NG-027` (`scripts/build.py`): added missing `[NC]` flag to `rule_pattern` `RewriteRule`
+    (`[NC,F,E=NAAB_GATE_RULE:NG-027]`). Previously uppercase/mixed-case path payloads
+    (`/item/1%20UNION%20SELECT%201`, `/page/<SCRIPT>alert(1)</SCRIPT>`, `/page/<svg%20ONLOAD=1>`)
+    bypassed `NG-027` on Apache while being blocked by Nginx (`~*`).
+  - `NG-027`: synced `%09/%0a/%0b/%0c/%0d` whitespace separators with `NG-003`.
+  - `NG-013`: added leading boundary `(?:^|[=&/]|%2f|%5c|\x5c)` before `.env` so legitimate
+    query values like `/?f=my.env` or `/?f=foo.env.local` do not false-positive.
+  - `NG-002`: added `%255c` double-encoded backslash traversal (matching `NG-016`).
+  - `NG-004`, `NG-005`, `NG-011`: matched encoded whitespace (`%20/%09/%0a/%0b/%0c/%0d/+`)
+    before `(`/`%28` and in `waitfor delay` / `into outfile|dumpfile`.
+  - `NG-010`: matched percent-encoded `$` (`%24_`) for PHP superglobal probes.
+  - `NG-022`: matched tilde editor backups for `wp-config.php~`.
+  - `scripts/install.py`: atomic temp-file prefix now starts with `.ht` (`.htaccess.*.tmp`
+    instead of `..htaccess.*.tmp`) so an interrupted write stays covered by Apache's default
+    `<FilesMatch "^\.ht">` deny.
+  - `docs/roadmap/DEVELOPMENT-STATUS.md`, `docs/roadmap/PROJECT-ROADMAP.md`: synced rebuilt
+    `v1.0.0` tag commit and current suite counts.
+
 - **Deep audit fixes (rules, tooling, tests, docs):**
   - `NG-006`: fixed `%27` optional-quote regex bug (`%27?` → `(?:%27)?`) and added
     encoded equality (`%3d`) so `%27`/`%3D` boolean tautologies are blocked without
