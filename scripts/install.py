@@ -117,7 +117,7 @@ def _write(target, text_lf, eol):
     tmp_path = None
     try:
         fd, tmp_name = tempfile.mkstemp(
-            prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+            prefix=f"{target.name}.", suffix=".tmp", dir=str(target.parent))
         tmp_path = pathlib.Path(tmp_name)
         with os.fdopen(fd, "wb") as fh:
             fh.write(payload)

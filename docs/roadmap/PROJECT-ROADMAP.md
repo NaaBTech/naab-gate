@@ -6,14 +6,16 @@ Last updated: 2026-12-20. Canonical status snapshot lives in
 ## Released
 
 ### 1.0.0 (2026-12-20) — current stable
-- Tag `v1.0.0` → `3dac636` (merge of PR #12); stable GitHub Release. The repository
-  was made public on 2026-12-20 after the final-audit round (owner-authorized).
+- Tag `v1.0.0` → `ea80694` (merge of PR #19, rebuilt from original `3dac636` after deep-audit
+  fixes and ASCII-digit cleanup); stable GitHub Release. The repository was made public on
+  2026-12-20 after the final-audit round (owner-authorized).
 - Apache 2.4 `.htaccess` + Nginx map/server editions generated from the same registry;
   29 core rules + 3 optional bot rules; guided interactive installer and one-page
   simple guides (EN/FA).
-- Verified on the exact release commit: build consistency, 27/27 unit, 258/258 Apache
-  integration, 238/238 Nginx integration, Linux CI green; WordPress 7.2 / WooCommerce
-  11.4.1 staging documented (56 recorded flows, zero confirmed false positives).
+- Verified on the rebuilt `v1.0.0` commit (`ea80694`): build consistency, 38/38 unit,
+  288/288 Apache integration, 269/269 Nginx integration, Linux CI + CodeQL green;
+  WordPress 7.2 / WooCommerce 11.4.1 staging documented (56 recorded flows, zero confirmed
+  false positives). *(Original `3dac636` tag: 27/27 unit, 258/258 Apache, 238/238 Nginx.)*
 - Carried-forward limitations stay explicit: production-like soak outstanding;
   LiteSpeed/OpenLiteSpeed **unverified and excluded from support scope**; deep
   browser composition / settings-save / backup-completion flows not driven.

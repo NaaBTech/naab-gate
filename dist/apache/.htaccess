@@ -27,7 +27,7 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-001]
 # NG-002 Path traversal sequence in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG002} !^1$
-RewriteCond %{QUERY_STRING} (?:\.\.|%2e%2e|%252e%252e)(?:/|%2f|%5c|%252f) [NC]
+RewriteCond %{QUERY_STRING} (?:\.\.|%2e%2e|%252e%252e)(?:/|%2f|%5c|%252f|%255c) [NC]
 RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-002]
 
 # NG-003 UNION SELECT in query string [high/high]
@@ -39,13 +39,13 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-003]
 # NG-004 SQL time-based delay functions in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG004} !^1$
-RewriteCond %{QUERY_STRING} (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:benchmark|sleep|pg_sleep)\s*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])waitfor(?:\s|%20|\+|%09)+delay(?![A-Za-z0-9_])) [NC]
+RewriteCond %{QUERY_STRING} (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:benchmark|sleep|pg_sleep)(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])waitfor(?:\s|%20|\+|%09|%0a|%0b|%0c|%0d)+delay(?![A-Za-z0-9_])) [NC]
 RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-004]
 
 # NG-005 SQL schema and file-exfiltration references in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG005} !^1$
-RewriteCond %{QUERY_STRING} (?:information_schema|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])load_file\s*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])into(?:\s|%20|\+|%09)+(?:outfile|dumpfile)(?![A-Za-z0-9_])) [NC]
+RewriteCond %{QUERY_STRING} (?:information_schema|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])load_file(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])into(?:\s|%20|\+|%09|%0a|%0b|%0c|%0d)+(?:outfile|dumpfile)(?![A-Za-z0-9_])) [NC]
 RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-005]
 
 # NG-006 Boolean tautology injection in query string [high/medium]
@@ -75,13 +75,13 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-009]
 # NG-010 Superglobal access probe in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG010} !^1$
-RewriteCond %{QUERY_STRING} (?:\$_(?:GET|POST|REQUEST|SERVER|FILES|COOKIE|ENV|SESSION)(?:\b|\[|%5b|=)|(?:^|&)(?:globals)(?:=|\[|%5b)) [NC]
+RewriteCond %{QUERY_STRING} (?:(?:\$|%24)_(?:GET|POST|REQUEST|SERVER|FILES|COOKIE|ENV|SESSION)(?:\b|\[|%5b|=)|(?:^|&)(?:globals)(?:=|\[|%5b)) [NC]
 RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-010]
 
 # NG-011 Server code-execution function call in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG011} !^1$
-RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:eval|assert|base64_decode|shell_exec|passthru|proc_open|popen|system|exec|create_function)\s*(?:\(|%28) [NC]
+RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:eval|assert|base64_decode|shell_exec|passthru|proc_open|popen|system|exec|create_function)(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:\(|%28) [NC]
 RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-011]
 
 # NG-012 PHP filter / expect stream-wrapper probe in query string [high/medium]
@@ -93,7 +93,7 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-012]
 # NG-013 Sensitive system files referenced in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG013} !^1$
-RewriteCond %{QUERY_STRING} (?:etc(?:/|%2f)(?:passwd|shadow|hosts)|boot\.ini|win\.ini|wp-config\.php|\.env(?!\.(?:example|sample|template)(?:$|[=&/]))(?:\.[\w-]+)*(?=$|[=&/])) [NC]
+RewriteCond %{QUERY_STRING} (?:etc(?:/|%2f)(?:passwd|shadow|hosts)|boot\.ini|win\.ini|wp-config\.php|(?:^|[=&/]|%2f|%5c|\x5c)\.env(?!\.(?:example|sample|template)(?:$|[=&/]))(?:\.[\w-]+)*(?=$|[=&/])) [NC]
 RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-013]
 
 # NG-014 Overlong UTF-8 / legacy %u encoding in query string [medium/medium]
@@ -147,7 +147,7 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-021]
 # NG-022 Server configuration file access in request URI [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG022} !^1$
-RewriteCond %{REQUEST_URI} (?:\.(?:ini|inc|cfg|conf)(?:/|\?|$)|(?:^|/)wp-config\.php(?:\.[\w]+)?(?:/|\?|$)) [NC]
+RewriteCond %{REQUEST_URI} (?:\.(?:ini|inc|cfg|conf)(?:/|\?|$)|(?:^|/)wp-config\.php(?:\.[\w]+|~)?(?:/|\?|$)) [NC]
 RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-022]
 
 # NG-023 phpinfo probe in request URI [medium/high]
@@ -177,7 +177,7 @@ RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-026]
 # NG-027 Injection signatures in request URI path [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG027} !^1$
-RewriteRule (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20)+(?:all(?:\s|\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+(?:\s|%20)*(?:=|%3d)|(?:<|%3c)\s*script(?=[\s>/%+])) - [F,E=NAAB_GATE_RULE:NG-027]
+RewriteRule (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)+(?:all(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+(?:\s|%20)*(?:=|%3d)|(?:<|%3c)\s*script(?=[\s>/%+])) - [NC,F,E=NAAB_GATE_RULE:NG-027]
 
 # NG-028 System binary or passwd path in request URI [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
