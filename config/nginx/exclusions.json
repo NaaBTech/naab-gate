@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "description": "User-managed NaaB Gate Nginx rule exclusions. Edit this file instead of generated dist/nginx/ files, then run `python scripts/build.py` (or `python scripts/nginx_exclusions.py`). Keep exclusions as narrow as possible and always document a reason.",
+  "exclusions": []
+}

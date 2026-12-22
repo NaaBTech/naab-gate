@@ -12,9 +12,11 @@
 
 ## What you get with server access (recommended where possible)
 
-Every core rule sets an environment variable on block:
-`E=NAAB_GATE_RULE:NG-003`. Add a custom log format in the virtual host (server config —
-this cannot be done from `.htaccess`):
+Every matching rule sets structured environment variables: `NAAB_GATE_RULE`,
+`NAAB_GATE_SEVERITY`, `NAAB_GATE_CONFIDENCE`, `NAAB_GATE_CATEGORY`, `NAAB_GATE_MODE`,
+and `NAAB_GATE_DECISION` (`blocked` or `would_block`). Use the ready-made server/VirtualHost
+template in `dist/apache/naab-gate-logging.conf` (or a minimal custom format — server
+config only, cannot be done from `.htaccess`):
 
 ```apache
 # In the VirtualHost / server context:
@@ -22,15 +24,10 @@ LogFormat "%h %t \"%m %U%q\" %>s %{NAAB_GATE_RULE}e" naabgate
 CustomLog logs/naabgate-access.log naabgate
 ```
 
-Blocked lines then look like:
-
-```text
-203.0.113.7 [18/Dec/2026:10:24:31 +0000] "GET /?id=1%20UNION%20SELECT%201" 403 NG-003
-```
-
-That gives you timestamp, rule ID, method, path+query and status — enough to triage false
-positives without logging anything sensitive. The standard access log should keep working
-in parallel.
+For structured JSON logging without query strings (`%U` instead of `%U%q`), privacy
+redaction, trusted-proxy notes (`mod_remoteip` / `set_real_ip_from`), and Apache `\xHH`
+control-byte escaping nuances, see [modes-and-logging.md](modes-and-logging.md).
+The Nginx equivalent is `dist/nginx/naab-gate-logging.conf` (`escape=json`).
 
 ## What is deliberately not logged
 
@@ -38,14 +35,17 @@ Passwords, `Authorization` headers, full `Cookie` headers, session tokens, and P
 are never read by this edition, hence never logged by it. Keep it that way in any custom
 log format you add (do not add `%{Cookie}i` or body logging for firewall purposes).
 
-## Safe diagnostic mode
+## Monitor (detection-only) mode and safe diagnostics
 
-There is no built-in "detection-only" mode in `.htaccess` mod_rewrite: a rule either
-forbids or it doesn't. The safe diagnostic workflow is:
+NaaB Gate supports `monitor` mode (`NAAB_GATE_MODE:monitor` on Apache, `$naab_gate_mode`
+on Nginx) which evaluates rules, sets attribution markers with decision `would_block`, and
+allows requests to proceed without blocking. In `.htaccess`-only shared hosting, detection
+markers are still emitted internally, but structured log *collection* requires server/VHost
+`CustomLog` access (see [modes-and-logging.md](modes-and-logging.md)).
 
-1. E-flag **global disable** (configuration.md) to confirm/refute NaaB Gate as the cause.
-2. Per-rule scoped exclusions to bisect which rule fires on the legitimate flow.
-3. Advanced log format (above) to watch real traffic for a day before/after tuning.
+Recommended diagnostic workflow:
 
-(Permanent detection-only evaluation belongs to the future Advanced/server-config edition,
-where SetEnvIf-based detection can log without denying; it is not shipped in 1.0.0.)
+1. Switch to `monitor` mode (or use the emergency disable switch to confirm NaaB Gate is the cause).
+2. Inspect structured JSON logs (`dist/apache/naab-gate-logging.conf` or `dist/nginx/naab-gate-logging.conf`).
+3. Add narrow, scoped per-rule exclusions (`configuration.md` for Apache, `config/nginx/exclusions.json` for Nginx).
+4. Re-enable `blocking` mode and re-test.

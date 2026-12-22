@@ -4,192 +4,276 @@
 # Requirements: Apache 2.4, mod_rewrite, .htaccess enabled (AllowOverride).
 # Limitation: this edition inspects URL, query string and selected
 # headers only. It does NOT inspect the request body (POST data).
-# Emergency off-switch (place BEFORE this block, inside IfModule mod_rewrite.c):
-#   RewriteRule .* - [E=NAAB_GATE_DISABLE:1]
+# Execution modes (set BEFORE this block via E-flag capture):
+#   blocking (default; unknown values fail safe to blocking):
+#     RewriteRule .* - [E=NAAB_GATE_MODE:blocking]
+#   monitor (detect and set log env vars, do NOT block):
+#     RewriteRule .* - [E=NAAB_GATE_MODE:monitor]
+#   disabled (skip inspection and enforcement):
+#     RewriteRule .* - [E=NAAB_GATE_MODE:disabled]
+#     (legacy off-switch also supported: E=NAAB_GATE_DISABLE:1)
 # Per-rule opt-out (place BEFORE this block), e.g. NG-003 everywhere:
 #   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]
 # Scoped opt-out (only under /search/):
 #   RewriteCond %{REQUEST_URI} ^/search/ [NC]
 #   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]
-# NOTE: do not use SetEnv for exclusions. mod_env applies SetEnv at
-# fixup time, after per-directory rewrite has run, so %{ENV:...} checks
+# NOTE: do not use SetEnv for exclusions or modes. mod_env applies SetEnv
+# at fixup time, after per-directory rewrite has run, so %{ENV:...} checks
 # would see an empty value on the first pass (verified on Apache 2.4.72).
 
 <IfModule mod_rewrite.c>
 RewriteEngine On
 
+# Record disabled decision marker when disabled via mode or legacy flag.
+RewriteCond %{ENV:NAAB_GATE_DISABLE} ^1$ [OR]
+RewriteCond %{ENV:NAAB_GATE_MODE} ^disabled$ [NC]
+RewriteRule .* - [E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled]
+
 # NG-001 Null byte or CRLF sequence in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG001} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:%00|%0d%0a|%0a%0d) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-001]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-001,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:malformed-request]
 
 # NG-002 Path traversal sequence in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG002} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:\.\.|%2e%2e|%252e%252e)(?:/|%2f|%5c|%252f|%255c) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-002]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-002,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:path-traversal]
 
 # NG-003 UNION SELECT in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG003} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)+(?:all(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)+)?select(?:[^a-zA-Z0-9_]|$) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-003]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-003,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sql-injection]
 
 # NG-004 SQL time-based delay functions in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG004} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:benchmark|sleep|pg_sleep)(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])waitfor(?:\s|%20|\+|%09|%0a|%0b|%0c|%0d)+delay(?![A-Za-z0-9_])) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-004]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-004,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sql-injection]
 
 # NG-005 SQL schema and file-exfiltration references in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG005} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:information_schema|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])load_file(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])into(?:\s|%20|\+|%09|%0a|%0b|%0c|%0d)+(?:outfile|dumpfile)(?![A-Za-z0-9_])) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-005]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-005,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sql-injection]
 
 # NG-006 Boolean tautology injection in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG006} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:or|and)(?![A-Za-z0-9_])(?:\s|\+|%20|%09)+(?:\d+(?:\s|%20|\+)*(?:=|%3d)(?:\s|%20|\+)*\d+|(?:'[^']*'?|%27[^%]*(?:%27)?)(?:\s|%20|\+)*(?:=|%3d)(?:\s|%20|\+)*(?:'[^']*'?|%27[^%]*(?:%27)?)) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-006]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-006,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:sql-injection]
 
 # NG-007 Script tag in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG007} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:<|%3c)\s*script(?=[\s>/%+]) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-007]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-007,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:xss]
 
 # NG-008 javascript: scheme in query string [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG008} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} javascript(?:\s|%20|%09|%0a|%0d)*(?::|%3a) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-008]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-008,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:xss]
 
 # NG-009 HTML event-handler injection in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG009} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+(?:\s|%20)*(?:=|%3d) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-009]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-009,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:xss]
 
 # NG-010 Superglobal access probe in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG010} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:(?:\$|%24)_(?:GET|POST|REQUEST|SERVER|FILES|COOKIE|ENV|SESSION)(?:\b|\[|%5b|=)|(?:^|&)(?:globals)(?:=|\[|%5b)) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-010]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-010,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:code-injection]
 
 # NG-011 Server code-execution function call in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG011} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:eval|assert|base64_decode|shell_exec|passthru|proc_open|popen|system|exec|create_function)(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:\(|%28) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-011]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-011,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:code-injection]
 
 # NG-012 PHP filter / expect stream-wrapper probe in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG012} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:php(?:\s|%20)*(?::|%3a)(?:/|%2f|%5c)+filter\b|expect(?:\s|%20)*(?::|%3a)(?:/|%2f|%5c)+) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-012]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-012,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:file-inclusion]
 
 # NG-013 Sensitive system files referenced in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG013} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:etc(?:/|%2f)(?:passwd|shadow|hosts)|boot\.ini|win\.ini|wp-config\.php|(?:^|[=&/]|%2f|%5c|\x5c)\.env(?!\.(?:example|sample|template)(?:$|[=&/]))(?:\.[\w-]+)*(?=$|[=&/])) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-013]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-013,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:file-disclosure]
 
 # NG-014 Overlong UTF-8 / legacy %u encoding in query string [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG014} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:%c0%af|%c0%ae|%u[0-9a-f]{4}) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-014]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-014,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:encoding-anomaly]
 
 # NG-015 Oversized query string [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG015} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} ^.{8192,} [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-015]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-015,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request]
 
 # NG-016 Traversal spelling in raw request line [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG016} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{THE_REQUEST} (?:\.\.(?:/|\x5c)|%252e%252e(?:%252f|%255c|/)|%c0%ae%c0%ae%c0%af) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-016]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-016,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:path-traversal]
 
 # NG-017 Encoded angle brackets in request line [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG017} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{THE_REQUEST} (?:%3c|%3e) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-017]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-017,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request]
 
 # NG-018 Environment file access in request URI [critical/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG018} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_URI} (?:^|/)\.env(?!\.(?:example|sample|template)(?:/|\?|$))(?:\.[\w-]+)*(?:/|\?|$) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-018]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-018,E=NAAB_GATE_SEVERITY:critical,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file]
 
 # NG-019 Version-control metadata access in request URI [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG019} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_URI} (?:^|/)\.(?:git|svn|hg)(?:/|\?|$) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-019]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-019,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file]
 
 # NG-020 Apache configuration file access in request URI [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG020} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_URI} (?:^|/)\.ht(?:access|passwd)(?:/|\?|$) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-020]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-020,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file]
 
 # NG-021 Database dump and backup file access in request URI [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG021} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_URI} (?:\.(?:sql|bak|old|orig)(?:\.[\w]+)?(?:/|\?|$)|(?:^|/)(?=[^/]*\.(?:zip|tar|tgz|7z|rar|gz)(?:/|\?|$))[^/]*(?:backup|dump|database)) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-021]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-021,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:sensitive-file]
 
 # NG-022 Server configuration file access in request URI [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG022} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_URI} (?:\.(?:ini|inc|cfg|conf)(?:/|\?|$)|(?:^|/)wp-config\.php(?:\.[\w]+|~)?(?:/|\?|$)) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-022]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-022,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:sensitive-file]
 
 # NG-023 phpinfo probe in request URI [medium/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG023} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_URI} (?:^|/)phpinfo\.(?:php[0-9]?|phtml)(?:/|\?|$) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-023]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-023,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:information-disclosure]
 
 # NG-024 Oversized request URI [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG024} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_URI} ^.{8192,} [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-024]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-024,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request]
 
 # NG-025 Null byte or CRLF sequence in cookie header [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG025} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{HTTP_COOKIE} (?:%00|%0d%0a|%0a%0d) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-025]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-025,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:header-inspection]
 
 # NG-026 TRACK request method [medium/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG026} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_METHOD} ^TRACK$ [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-026]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-026,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:method-restriction]
 
 # NG-027 Injection signatures in request URI path [high/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG027} !^1$
-RewriteRule (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)+(?:all(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+(?:\s|%20)*(?:=|%3d)|(?:<|%3c)\s*script(?=[\s>/%+])) - [NC,F,E=NAAB_GATE_RULE:NG-027]
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
+RewriteRule (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)+(?:all(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+(?:\s|%20)*(?:=|%3d)|(?:<|%3c)\s*script(?=[\s>/%+])) - [NC,E=NAAB_GATE_RULE:NG-027,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:injection-signature]
 
 # NG-028 System binary or passwd path in request URI [high/high]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG028} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_URI} (?:(?:^|/)(?:bin|sbin)/(?:bash|sh|cmd|powershell|perl|python)(?:/|\?|$)|(?:^|/)etc/(?:passwd|shadow)(?:/|\?|$)) [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-028]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-028,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file]
 
 # NG-029 Raw backslash in request line [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG029} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{THE_REQUEST} \x5c [NC]
-RewriteRule .* - [F,E=NAAB_GATE_RULE:NG-029]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-029,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request]
+
+# Enforce decision for the first matched rule.
+# Monitor mode sets decision=would_block and lets the request proceed;
+# blocking mode (default, including unset/unknown values) returns HTTP 403.
+RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
+RewriteCond %{ENV:NAAB_GATE_RULE} !^$
+RewriteCond %{ENV:NAAB_GATE_MODE} ^monitor$ [NC]
+RewriteRule .* - [E=NAAB_GATE_DECISION:would_block,E=NAAB_GATE_MODE:monitor]
+
+RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]
+RewriteCond %{ENV:NAAB_GATE_RULE} !^$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^monitor$ [NC]
+RewriteRule .* - [F,E=NAAB_GATE_DECISION:blocked,E=NAAB_GATE_MODE:blocking]
 
 </IfModule>
 

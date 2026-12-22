@@ -2,17 +2,22 @@
 """Validate the NaaB Gate rule registry and generate dist/ files.
 
 Canonical source: rules/registry/rules.json
+User-managed exclusions: config/nginx/exclusions.json
 Generated (do not hand-edit rule blocks):
-  dist/apache/.htaccess                  (core module, default-enabled rules)
-  dist/apache/bots.htaccess.optional     (optional bots module, off unless included)
-  dist/nginx/naab-gate-maps.conf         (core maps for the Nginx http {} context)
-  dist/nginx/naab-gate-server.conf       (core server{} if-blocks)
-  dist/nginx/naab-gate-bots-maps.conf    (optional bots maps)
-  dist/nginx/naab-gate-bots-server.conf  (optional bots server{} if-blocks)
+  dist/apache/.htaccess                    (core module, default-enabled rules)
+  dist/apache/bots.htaccess.optional       (optional bots module, off unless included)
+  dist/nginx/naab-gate-mode.conf           (default $naab_mode map for http {})
+  dist/nginx/naab-gate-maps.conf           (core maps for the Nginx http {} context)
+  dist/nginx/naab-gate-exclusions-maps.conf (compiled from config/nginx/exclusions.json)
+  dist/nginx/naab-gate-server.conf         (core server{} mode + exclusion + enforcement)
+  dist/nginx/naab-gate-bots-maps.conf      (optional bots maps)
+  dist/nginx/naab-gate-bots-server.conf    (optional bots server{} rules)
 Copied verbatim by the build:
-  rules/apache/hardening.htaccess            -> dist/apache/hardening.htaccess.optional
-  rules/profiles/wordpress.htaccess          -> dist/apache/wordpress.htaccess.optional
-  rules/nginx/hardening.conf                 -> dist/nginx/naab-gate-hardening.conf
+  rules/apache/hardening.htaccess          -> dist/apache/hardening.htaccess.optional
+  rules/apache/logging.conf                -> dist/apache/naab-gate-logging.conf
+  rules/profiles/wordpress.htaccess        -> dist/apache/wordpress.htaccess.optional
+  rules/nginx/hardening.conf               -> dist/nginx/naab-gate-hardening.conf
+  rules/nginx/logging.conf                 -> dist/nginx/naab-gate-logging.conf
 
 Usage: python scripts/build.py [--check]
   --check  validate only; fail if generated files differ from what is on disk.
@@ -22,9 +27,17 @@ import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import nginx_exclusions  # noqa: E402
+
+ROOT = SCRIPT_DIR.parent
 REGISTRY = ROOT / "rules" / "registry" / "rules.json"
 DIST = ROOT / "dist" / "apache"
+NGINX_DIR = ROOT / "dist" / "nginx"
+NGINX_EXCLUSIONS_CONFIG = ROOT / "config" / "nginx" / "exclusions.json"
 
 REQUIRED_FIELDS = [
     "id", "name", "category", "module", "target", "pattern", "severity",
@@ -39,6 +52,7 @@ TARGETS = {
     "QUERY_STRING", "REQUEST_URI", "HTTP_USER_AGENT", "HTTP_REFERER",
     "HTTP_COOKIE", "REQUEST_METHOD", "THE_REQUEST",
 }
+META_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def load_registry():
@@ -80,6 +94,9 @@ def validate(data):
             errors.append(f"{rid}: apache_match=rule_pattern requires target REQUEST_URI")
         if not re.fullmatch(r"NG-\d{3,}", rid):
             errors.append(f"{rid}: malformed rule ID (expected NG-<number>)")
+        category = str(rule.get("category", ""))
+        if category and not META_TOKEN_RE.fullmatch(category):
+            errors.append(f"{rid}: bad category {category!r} (must match [A-Za-z0-9_-]+ for safe env/log emission)")
         for text_field in ("name",):
             if any(ch in str(rule.get(text_field, "")) for ch in "\r\n"):
                 errors.append(f"{rid}: {text_field} contains a newline (generated-config injection hazard)")
@@ -126,40 +143,72 @@ def render_block(rules, version, optional):
     lines.append("# Requirements: Apache 2.4, mod_rewrite, .htaccess enabled (AllowOverride).")
     lines.append("# Limitation: this edition inspects URL, query string and selected")
     lines.append("# headers only. It does NOT inspect the request body (POST data).")
-    lines.append("# Emergency off-switch (place BEFORE this block, inside IfModule mod_rewrite.c):")
-    lines.append("#   RewriteRule .* - [E=NAAB_GATE_DISABLE:1]")
+    lines.append("# Execution modes (set BEFORE this block via E-flag capture):")
+    lines.append("#   blocking (default; unknown values fail safe to blocking):")
+    lines.append("#     RewriteRule .* - [E=NAAB_GATE_MODE:blocking]")
+    lines.append("#   monitor (detect and set log env vars, do NOT block):")
+    lines.append("#     RewriteRule .* - [E=NAAB_GATE_MODE:monitor]")
+    lines.append("#   disabled (skip inspection and enforcement):")
+    lines.append("#     RewriteRule .* - [E=NAAB_GATE_MODE:disabled]")
+    lines.append("#     (legacy off-switch also supported: E=NAAB_GATE_DISABLE:1)")
     lines.append("# Per-rule opt-out (place BEFORE this block), e.g. NG-003 everywhere:")
     lines.append("#   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]")
     lines.append("# Scoped opt-out (only under /search/):")
     lines.append("#   RewriteCond %{REQUEST_URI} ^/search/ [NC]")
     lines.append("#   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]")
-    lines.append("# NOTE: do not use SetEnv for exclusions. mod_env applies SetEnv at")
-    lines.append("# fixup time, after per-directory rewrite has run, so %{ENV:...} checks")
+    lines.append("# NOTE: do not use SetEnv for exclusions or modes. mod_env applies SetEnv")
+    lines.append("# at fixup time, after per-directory rewrite has run, so %{ENV:...} checks")
     lines.append("# would see an empty value on the first pass (verified on Apache 2.4.72).")
     lines.append("")
     lines.append("<IfModule mod_rewrite.c>")
     lines.append("RewriteEngine On")
+    lines.append("")
+    lines.append("# Record disabled decision marker when disabled via mode or legacy flag.")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_DISABLE} ^1$ [OR]")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} ^disabled$ [NC]")
+    lines.append("RewriteRule .* - [E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled]")
     for rule in rules:
         lines.append("")
         lines.append(f"# {rule['id']} {rule['name']} [{rule['severity']}/{rule['confidence']}]")
         lines.append("RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$")
+        lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]")
         lines.append(f"RewriteCond %{{ENV:{rule['exclusion_env']}}} !^1$")
+        lines.append("RewriteCond %{ENV:NAAB_GATE_RULE} ^$")
+        env_flags = (
+            f"E=NAAB_GATE_RULE:{rule['id']},"
+            f"E=NAAB_GATE_SEVERITY:{rule['severity']},"
+            f"E=NAAB_GATE_CONFIDENCE:{rule['confidence']},"
+            f"E=NAAB_GATE_CATEGORY:{rule['category']}"
+        )
         if rule.get("apache_match") == "rule_pattern":
             # Pattern matches the per-directory local path (no leading slash,
             # no query string) — see NG-027 rationale in the registry.
             # [NC] is required for parity with RewriteCond [NC] and Nginx ~*.
-            lines.append(f"RewriteRule {rule['pattern']} - [NC,F,E=NAAB_GATE_RULE:{rule['id']}]")
+            lines.append(f"RewriteRule {rule['pattern']} - [NC,{env_flags}]")
         else:
             lines.append(f"RewriteCond %{{{rule['target']}}} {rule['pattern']} [NC]")
-            lines.append(f"RewriteRule .* - [F,E=NAAB_GATE_RULE:{rule['id']}]")
+            lines.append(f"RewriteRule .* - [{env_flags}]")
+    lines.append("")
+    lines.append("# Enforce decision for the first matched rule.")
+    lines.append("# Monitor mode sets decision=would_block and lets the request proceed;")
+    lines.append("# blocking mode (default, including unset/unknown values) returns HTTP 403.")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_RULE} !^$")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} ^monitor$ [NC]")
+    lines.append("RewriteRule .* - [E=NAAB_GATE_DECISION:would_block,E=NAAB_GATE_MODE:monitor]")
+    lines.append("")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_RULE} !^$")
+    lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} !^monitor$ [NC]")
+    lines.append("RewriteRule .* - [F,E=NAAB_GATE_DECISION:blocked,E=NAAB_GATE_MODE:blocking]")
     lines.append("")
     lines.append("</IfModule>")
     lines.append("")
     lines.append(f"# END NAAB GATE {version}")
     return "\n".join(lines) + "\n"
 
-
-NGINX_DIR = ROOT / "dist" / "nginx"
 
 # Registry target -> nginx variable. REQUEST_URI and THE_REQUEST both map to
 # $request_uri (raw, undecoded request target incl. query string) except
@@ -183,6 +232,27 @@ def _nginx_var(rule):
 
 def _nginx_id_var(rule):
     return "$naab_" + rule["id"].replace("-", "").lower()
+
+
+def _nginx_excl_var(rule):
+    return "$naab_excl_" + rule["id"].replace("-", "").lower()
+
+
+def render_nginx_mode_default(version):
+    lines = [
+        f"# BEGIN NAAB GATE {version} [NGINX MODE DEFAULT]",
+        "# Include in http {} context. Override globally or per-host by replacing",
+        "# this include with your own map $host $naab_mode { ... } file.",
+        "# Supported values: blocking (default) | monitor | disabled.",
+        "# Any unknown or empty value fails safe to blocking.",
+        "",
+        "map $host $naab_mode {",
+        '    default "blocking";',
+        "}",
+        "",
+        f"# END NAAB GATE {version}",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def render_nginx_maps(rules, version, optional):
@@ -211,22 +281,68 @@ def render_nginx_server(rules, version, optional):
     lines = [
         f"# BEGIN NAAB GATE {version} [NGINX SERVER: {title}]",
         "# Include inside server {} (evaluated in rewrite phase, before locations).",
-        "# Comment out a rule's if-block (and its map) to exclude that single rule;",
-        "# regeneration restores it. Log $naab_rule to attribute blocks (see docs/en/nginx.md).",
+        "# Requires in http {}: naab-gate-mode.conf, naab-gate-maps.conf,",
+        "# and naab-gate-exclusions-maps.conf.",
+        "# Do NOT comment out generated rules to exclude them; edit",
+        "# config/nginx/exclusions.json and re-run python scripts/build.py.",
+        "# Log structured events with dist/nginx/naab-gate-logging.conf (docs/en/nginx.md).",
         "",
     ]
+    if not optional:
+        lines += [
+            "# Initialize per-request metadata variables.",
+            'set $naab_rule "";',
+            'set $naab_severity "";',
+            'set $naab_confidence "";',
+            'set $naab_category "";',
+            'set $naab_decision "";',
+            'set $naab_log "";',
+            'set $naab_effective_mode "blocking";',
+            'if ($naab_mode ~* "^disabled$") { set $naab_effective_mode "disabled"; }',
+            'if ($naab_mode ~* "^monitor$") { set $naab_effective_mode "monitor"; }',
+            'set $naab_skip "";',
+            'if ($naab_effective_mode = "disabled") { set $naab_skip "1"; set $naab_decision "disabled"; }',
+            "",
+        ]
     for rule in rules:
-        lines.append(f"# {rule['id']} ({_nginx_var(rule)})")
-        lines.append(f"if ({_nginx_id_var(rule)}) {{ set $naab_rule {rule['id']}; return 403; }}")
+        rid = rule["id"]
+        id_var = _nginx_id_var(rule)
+        excl_var = _nginx_excl_var(rule)
+        lines.append(f"# {rid} ({_nginx_var(rule)})")
+        lines.append(f'set $naab_hit "$naab_skip$naab_rule{excl_var}{id_var}";')
+        lines.append(f'if ($naab_hit = "{rid}") {{')
+        lines.append(f'    set $naab_rule "{rid}";')
+        lines.append(f'    set $naab_severity "{rule["severity"]}";')
+        lines.append(f'    set $naab_confidence "{rule["confidence"]}";')
+        lines.append(f'    set $naab_category "{rule["category"]}";')
+        lines.append("}")
         lines.append("")
-    lines.append(f"# END NAAB GATE {version}")
+    lines += [
+        "# Enforce decision for the first matched rule.",
+        "# Monitor mode sets decision=would_block and lets the request proceed;",
+        "# blocking mode (default, including unknown values) returns HTTP 403.",
+        'set $naab_enforce "$naab_effective_mode:$naab_rule";',
+        'if ($naab_enforce ~ "^monitor:NG-") {',
+        '    set $naab_decision "would_block";',
+        '    set $naab_log "1";',
+        "}",
+        'if ($naab_enforce ~ "^blocking:NG-") {',
+        '    set $naab_decision "blocked";',
+        '    set $naab_log "1";',
+        "    return 403;",
+        "}",
+        "",
+        f"# END NAAB GATE {version}",
+    ]
     return "\n".join(lines) + "\n"
 
 
 COMPANIONS = [
     ("rules/apache/hardening.htaccess", DIST / "hardening.htaccess.optional"),
+    ("rules/apache/logging.conf", DIST / "naab-gate-logging.conf"),
     ("rules/profiles/wordpress.htaccess", DIST / "wordpress.htaccess.optional"),
     ("rules/nginx/hardening.conf", NGINX_DIR / "naab-gate-hardening.conf"),
+    ("rules/nginx/logging.conf", NGINX_DIR / "naab-gate-logging.conf"),
 ]
 
 
@@ -251,10 +367,29 @@ def main():
     rules = data["rules"]
     core = [r for r in rules if r["module"] == "core" and r["default_enabled"]]
     bots = [r for r in rules if r["module"] == "bots"]
+
+    if not NGINX_EXCLUSIONS_CONFIG.exists():
+        print(f"BUILD FAILED: missing Nginx exclusions config: {NGINX_EXCLUSIONS_CONFIG}")
+        return 1
+    try:
+        excl_data = nginx_exclusions.load_json(NGINX_EXCLUSIONS_CONFIG)
+    except nginx_exclusions.ExclusionError as exc:
+        print(f"BUILD FAILED: {exc}")
+        return 1
+    excl_errors = nginx_exclusions.validate_exclusions(excl_data, {r["id"] for r in rules})
+    if excl_errors:
+        print("NGINX EXCLUSIONS VALIDATION FAILED:")
+        for e in excl_errors:
+            print(" -", e)
+        return 1
+
     outputs = {
         DIST / ".htaccess": render_block(core, version, optional=False),
         DIST / "bots.htaccess.optional": render_block(bots, version, optional=True),
+        NGINX_DIR / "naab-gate-mode.conf": render_nginx_mode_default(version),
         NGINX_DIR / "naab-gate-maps.conf": render_nginx_maps(core, version, optional=False),
+        NGINX_DIR / "naab-gate-exclusions-maps.conf": nginx_exclusions.render_exclusions_maps(
+            rules, excl_data, version),
         NGINX_DIR / "naab-gate-server.conf": render_nginx_server(core, version, optional=False),
         NGINX_DIR / "naab-gate-bots-maps.conf": render_nginx_maps(bots, version, optional=True),
         NGINX_DIR / "naab-gate-bots-server.conf": render_nginx_server(bots, version, optional=True),
@@ -275,7 +410,7 @@ def main():
     NGINX_DIR.mkdir(parents=True, exist_ok=True)
     changed = []
     for path, content in outputs.items():
-        # LF line endings for Apache portability on Linux shared hosting.
+        # LF line endings for Apache/Nginx portability on Linux shared hosting.
         content = content.replace("\r\n", "\n")
         if check_only:
             current = path.read_text(encoding="utf-8").replace("\r\n", "\n") if path.exists() else None
@@ -292,7 +427,8 @@ def main():
             print(" -", c)
         print("Run: python scripts/build.py")
         return 1
-    print(f"OK: {len(rules)} rules validated ({len(core)} core enabled, {len(bots)} optional bots).")
+    print(f"OK: {len(rules)} rules validated ({len(core)} core enabled, {len(bots)} optional bots, "
+          f"{len(excl_data['exclusions'])} Nginx exclusions).")
     print("Generated:", ", ".join(p.name for p in outputs))
     return 0
 

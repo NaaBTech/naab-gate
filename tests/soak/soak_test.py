@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Configurable production-like soak test runner for NaaB Gate.
+
+Sends a controlled mix of realistic benign requests (tests/corpus/benign.json)
+and suspicious probes (tests/corpus/malicious.json) against a target HTTP
+endpoint for a configurable duration and concurrency, recording:
+  - Total requests, errors, status-code breakdown.
+  - Unexpected blocks (benign returning 403) and missed attacks (non-403 in blocking mode).
+  - Latency percentiles (mean, P50, P95, P99).
+  - Optional server log-file byte growth during the run.
+
+Safety: only run against authorized staging/local test servers. Never point at
+production sites without explicit owner authorization.
+
+Usage:
+  python tests/soak/soak_test.py --base-url http://127.0.0.1:8080 \
+      --duration-s 60 --concurrency 4 --mode blocking --output soak-report.json
+"""
+import argparse
+import collections
+import http.client
+import json
+import pathlib
+import random
+import statistics
+import sys
+import threading
+import time
+import urllib.parse
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+BENIGN = ROOT / "tests" / "corpus" / "benign.json"
+MALICIOUS = ROOT / "tests" / "corpus" / "malicious.json"
+
+
+def _expand(path):
+    return path.replace("{{LONG_8200}}", "A" * 8200)
+
+
+def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
+             mode="blocking", seed=42, log_file=None):
+    parsed = urllib.parse.urlparse(base_url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    use_tls = parsed.scheme == "https"
+
+    benign = json.loads(BENIGN.read_text(encoding="utf-8"))["cases"]
+    malicious = json.loads(MALICIOUS.read_text(encoding="utf-8"))["cases"]
+    log_path = pathlib.Path(log_file) if log_file else None
+    log_start = log_path.stat().st_size if (log_path and log_path.exists()) else 0
+
+    lock = threading.Lock()
+    latencies = []
+    statuses = collections.Counter()
+    errors = 0
+    benign_total = benign_blocked = 0
+    mal_total = mal_blocked = 0
+    unexpected_fp = []
+    stop_at = time.monotonic() + duration_s
+
+    def make_conn():
+        cls = http.client.HTTPSConnection if use_tls else http.client.HTTPConnection
+        return cls(host, port, timeout=10)
+
+    def worker(worker_id):
+        nonlocal errors, benign_total, benign_blocked, mal_total, mal_blocked
+        rng = random.Random(seed + worker_id)
+        conn = make_conn()
+        try:
+            while time.monotonic() < stop_at:
+                is_attack = rng.random() < attack_ratio
+                case = rng.choice(malicious if is_attack else benign)
+                t0 = time.perf_counter()
+                try:
+                    conn.request(case["method"], _expand(case["path"]), headers=case.get("headers", {}))
+                    resp = conn.getresponse()
+                    resp.read()
+                    ms = (time.perf_counter() - t0) * 1000.0
+                    code = resp.status
+                    with lock:
+                        latencies.append(ms)
+                        statuses[str(code)] += 1
+                        if is_attack:
+                            mal_total += 1
+                            if code == 403:
+                                mal_blocked += 1
+                        else:
+                            benign_total += 1
+                            if code == 403:
+                                benign_blocked += 1
+                                if len(unexpected_fp) < 20:
+                                    unexpected_fp.append({"id": case["id"], "path": case["path"]})
+                except Exception:
+                    with lock:
+                        errors += 1
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    conn = make_conn()
+        finally:
+            conn.close()
+
+    t_start = time.monotonic()
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(concurrency)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    elapsed = max(0.001, time.monotonic() - t_start)
+
+    latencies.sort()
+    total = len(latencies)
+    log_end = log_path.stat().st_size if (log_path and log_path.exists()) else 0
+
+    return {
+        "base_url": base_url,
+        "mode": mode,
+        "duration_s_configured": duration_s,
+        "elapsed_s": round(elapsed, 3),
+        "concurrency": concurrency,
+        "attack_ratio": attack_ratio,
+        "seed": seed,
+        "requests_completed": total,
+        "errors": errors,
+        "requests_per_s": round(total / elapsed, 1),
+        "status_counts": dict(sorted(statuses.items())),
+        "benign_total": benign_total,
+        "benign_blocked": benign_blocked,
+        "malicious_total": mal_total,
+        "malicious_blocked": mal_blocked,
+        "unexpected_fp_samples": unexpected_fp,
+        "mean_ms": round(statistics.mean(latencies), 3) if latencies else None,
+        "p50_ms": round(latencies[total // 2], 3) if latencies else None,
+        "p95_ms": round(latencies[max(0, int(total * 0.95) - 1)], 3) if latencies else None,
+        "p99_ms": round(latencies[max(0, int(total * 0.99) - 1)], 3) if latencies else None,
+        "log_growth_bytes": (log_end - log_start) if log_path else None,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Configurable NaaB Gate soak test runner")
+    parser.add_argument("--base-url", required=True)
+    parser.add_argument("--duration-s", type=int, default=30)
+    parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument("--attack-ratio", type=float, default=0.1)
+    parser.add_argument("--mode", choices=("blocking", "monitor", "disabled"), default="blocking")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--log-file", default=None)
+    parser.add_argument("--output", default=None)
+    args = parser.parse_args(argv)
+
+    if args.duration_s < 1 or args.concurrency < 1:
+        print("duration-s and concurrency must be >= 1", file=sys.stderr)
+        return 2
+    report = run_soak(
+        args.base_url, args.duration_s, args.concurrency,
+        args.attack_ratio, args.mode, args.seed, args.log_file)
+    print(json.dumps(report, indent=2))
+    if args.output:
+        pathlib.Path(args.output).write_text(
+            json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return 1 if report["benign_blocked"] > 0 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

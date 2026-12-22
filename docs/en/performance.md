@@ -1,7 +1,15 @@
 # Performance
 
-Measured, not claimed. Reproduce with `python tests/performance/bench.py` (same harness as
-the integration tests; writes `tests/performance/results.json`).
+Measured, not claimed. Reproduce with `python tests/performance/bench.py` (supports
+`--engine apache` and `--engine nginx`, plus `disabled_mode`, `naab_gate_core_monitor`,
+and `naab_gate_core_attacks` phases, and POSIX CPU/RSS stats where supported; writes JSON).
+Compare two runs informationally with:
+
+```bash
+python scripts/compare_benchmarks.py --baseline tests/performance/results.json --current results.new.json
+```
+
+Linux CI runs both Apache and Nginx benchmarks and uploads JSON artifacts for trend review.
 
 ## Snapshot: 2026-12-18, Apache 2.4.72 (Win64, Apache Lounge), Windows 11, loopback
 
@@ -48,3 +56,27 @@ that matches an early rule is cheaper than legitimate traffic.
   it adds user-agent/referrer evaluations to every request.
 - Oversized/attack traffic cost is bounded by NG-015/NG-024 and Apache's own limit
   handling; logging rule IDs (logging.md) adds negligible cost versus the rewrite itself.
+
+## Unreleased v1.1 local snapshot: Apache 2.4.54 (Win64), 400 req/phase, concurrency 4
+
+*Not directly comparable to the Apache 2.4.72 snapshot above (different binary version,
+request count, and concurrency). Recorded as an honest local measurement of the new
+modes/unified-gate architecture (`tests/performance/results.local.json`, gitignored).*
+
+| Phase | Sequential mean | Sequential p95 | Concurrent (4) throughput | Concurrent p95 | Errors |
+|---|---|---|---|---|---|
+| `baseline_no_firewall` | 0.707 ms | 0.943 ms | 3633.8 req/s | 1.388 ms | 0 |
+| `disabled_mode` | 1.234 ms | 1.549 ms | 2332.0 req/s | 1.903 ms | 0 |
+| `naab_gate_core` | 1.830 ms | 2.263 ms | 1408.8 req/s | 3.714 ms | 0 |
+| `naab_gate_core_monitor` | 1.608 ms | 2.024 ms | 1524.4 req/s | 2.983 ms | 0 |
+| `naab_gate_core_plus_hardening` | 1.764 ms | 2.230 ms | 1245.9 req/s | 3.993 ms | 0 |
+| `naab_gate_core_plus_bots` | 2.055 ms | 2.807 ms | 1160.1 req/s | 4.376 ms | 0 |
+| `naab_gate_core_attacks` | 1.213 ms | 1.491 ms | 2244.0 req/s | 2.093 ms | 0 |
+
+Observation: the unified enforcement gate adds per-rule `RewriteCond %{ENV:NAAB_GATE_RULE} ^$`
+and `RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$` guards to support first-match-wins
+attribution and `monitor` mode without blocking on later rules. This introduces measurable
+overhead in `disabled_mode` (+0.527 ms seq mean vs baseline) and `naab_gate_core`
+(+1.123 ms seq mean vs baseline on Apache 2.4.54). Short-circuiting `disabled_mode` safely
+(without breaking downstream WordPress rewrite rules via `[L]`) and confirming Linux CI
+Apache/Nginx deltas are tracked as follow-up optimization items.

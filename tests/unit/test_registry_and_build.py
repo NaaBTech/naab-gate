@@ -126,10 +126,12 @@ class DistTests(unittest.TestCase):
         self.assertIn("E=NAAB_GATE_DISABLE:1", self.core_text)
         self.assertNotIn("SetEnv NAAB_GATE", self.core_text)
         # Every rule_pattern RewriteRule (NG-027) must carry [NC] for parity
-        # with RewriteCond [NC] and Nginx ~*.
-        ng027_lines = [ln for ln in self.core_text.splitlines() if "E=NAAB_GATE_RULE:NG-027]" in ln]
+        # with RewriteCond [NC] and Nginx ~*. Enforcement ([F]) happens once
+        # at the bottom gate so Monitor Mode can detect without blocking.
+        ng027_lines = [ln for ln in self.core_text.splitlines() if "E=NAAB_GATE_RULE:NG-027," in ln]
         self.assertEqual(len(ng027_lines), 1, ng027_lines)
-        self.assertIn("[NC,F,E=NAAB_GATE_RULE:NG-027]", ng027_lines[0])
+        self.assertIn("[NC,E=NAAB_GATE_RULE:NG-027,", ng027_lines[0])
+        self.assertIn("[F,E=NAAB_GATE_DECISION:blocked,E=NAAB_GATE_MODE:blocking]", self.core_text)
 
     def test_hsts_active_directive_is_host_only(self):
         # Audit rc1 P1 + rc2 P2: shipped default must be host-only; the
@@ -165,14 +167,14 @@ class NginxDistTests(unittest.TestCase):
         for r in self.data["rules"]:
             if r["module"] == "core" and r["default_enabled"]:
                 self.assertEqual(self.maps.count(f'"{r["id"]}"'), 1, r["id"])
-                self.assertEqual(self.server.count(f"set $naab_rule {r['id']};"), 1, r["id"])
+                self.assertEqual(self.server.count(f'set $naab_rule "{r["id"]}";'), 1, r["id"])
                 self.assertNotIn(f'"{r["id"]}"', self.bots_maps, r["id"])
 
     def test_bots_rules_only_in_bots_files(self):
         for r in self.data["rules"]:
             if r["module"] == "bots":
                 self.assertEqual(self.bots_maps.count(f'"{r["id"]}"'), 1, r["id"])
-                self.assertEqual(self.bots_server.count(f"set $naab_rule {r['id']};"), 1, r["id"])
+                self.assertEqual(self.bots_server.count(f'set $naab_rule "{r["id"]}";'), 1, r["id"])
                 self.assertNotIn(f'"{r["id"]}"', self.maps, r["id"])
 
     def test_no_apache_syntax_in_nginx_files(self):

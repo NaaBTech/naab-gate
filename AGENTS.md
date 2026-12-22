@@ -17,23 +17,36 @@ Security over feature count; a change that breaks legitimate traffic is a regres
 - Canonical rules: `rules/registry/rules.json` (32 rules: NG-001…NG-029 core, NG-101…103 optional bots).
 - `scripts/build.py` validates the registry and generates `dist/apache/` and `dist/nginx/` artifacts.
   Never hand-edit generated rule blocks.
-- Artifacts: Apache core `.htaccess`, optional bots, optional hardening, optional WordPress profile;
-  Nginx core/bots `map`+server configs and optional hardening snippet.
-- Installer: `scripts/install.py` (marker state machine, E-flag exclusions, BOM refusal,
-  byte-exact round trips, guided interactive mode). Release packaging: `scripts/package_release.py`.
+- Artifacts: Apache core `.htaccess`, optional bots, optional hardening, optional WordPress profile,
+  optional JSON logging config (`dist/apache/naab-gate-logging.conf`); Nginx mode/exclusions/core/bots
+  `map`+server configs, optional hardening snippet, and optional JSON logging config
+  (`dist/nginx/naab-gate-logging.conf`).
+- Execution modes: `blocking` (default, fail-safe), `monitor` (`would_block`), `disabled`
+  (plus legacy Apache `NAAB_GATE_DISABLE=1`). Unified single enforcement gates on both servers.
+- Nginx exclusions: user-managed `config/nginx/exclusions.json`, validated & compiled by
+  `scripts/nginx_exclusions.py`.
+- Installers: `scripts/install.py` (Apache `.htaccess`, marker state machine, E-flag exclusions,
+  BOM refusal, byte-exact round trips, guided interactive mode) and `scripts/install_nginx.py`
+  (discovery, dry-run default, backups, atomic writes, `nginx -t` + rollback, explicit `--reload`).
+- Quality, security & release tooling: `scripts/evaluate_rules.py`, `scripts/validate_metadata.py`,
+  `scripts/package_release.py` (emits `MANIFEST.json`), `scripts/compare_benchmarks.py`,
+  `tests/security/check_regex_safety.py`, `tests/fuzz/fuzz_rules.py`, `tests/soak/soak_test.py`.
 - Tests: unit (`tests/unit`), real-Apache integration (`tests/integration/run_apache_tests.py`,
   binary-managed harness with local TypesConfig), real-Nginx integration
-  (`tests/integration/run_nginx_tests.py`), fixtures (`tests/fixtures/requests.json`).
-- CI: `.github/workflows/ci.yml` (build+unit, Linux Apache integration, Linux Nginx integration,
-  benchmark artifact) and `scheduled.yml` (weekly).
+  (`tests/integration/run_nginx_tests.py`), fixtures (`tests/fixtures/requests.json`),
+  independent corpora (`tests/corpus/malicious.json`, `tests/corpus/benign.json`).
+- CI: `.github/workflows/ci.yml` (build+exclusions+regex+fuzz+eval+metadata+unit, Linux Apache
+  integration, Linux Nginx integration, Apache/Nginx benchmark artifacts), `scheduled.yml` (weekly),
+  `release-validate.yml` (`workflow_dispatch`, no auto-publish), and `soak-scheduled.yml`.
 
 ## 3. Repository structure
 
 ```
 rules/registry/ rules/apache/ rules/nginx/ rules/profiles/   canonical sources
+config/nginx/                                                 user-managed Nginx exclusions
 dist/apache/ dist/nginx/                                      generated (build-checked)
-scripts/                                                      build, install, package, link check
-tests/{unit,integration,fixtures,performance}                 suites + corpus
+scripts/                                                      build, install, eval, validate, package
+tests/{unit,integration,fixtures,corpus,fuzz,security,soak,performance}  suites + corpora
 docs/{en,fa,research,architecture,roadmap}                    documentation
 .github/workflows/                                            CI
 ```
@@ -58,9 +71,15 @@ update rule reference (`docs/en/rule-reference.md` table is generated from the r
 
 ```bash
 python scripts/build.py --check
+python scripts/nginx_exclusions.py --check
 python -m unittest discover -s tests/unit -v
+python tests/security/check_regex_safety.py --budget-ms 50
+python tests/fuzz/fuzz_rules.py --seed 42 --iterations 1000 --budget-ms 50
+python scripts/evaluate_rules.py --fail-on-fp --output-dir eval-reports
 python tests/integration/run_apache_tests.py --binary /path/to/httpd   # real Apache required
+python tests/integration/run_nginx_tests.py --binary /path/to/nginx    # real Nginx required
 python scripts/check_links.py
+python scripts/validate_metadata.py
 python scripts/package_release.py --verify
 ```
 

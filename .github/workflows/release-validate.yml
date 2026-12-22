@@ -1,0 +1,61 @@
+name: Release validation
+
+# Manual validation workflow — intentionally does NOT publish releases or
+# modify Git tags. Use it to verify a release candidate commit end-to-end.
+on:
+  workflow_dispatch:
+    inputs:
+      expected_tag:
+        description: "Optional tag to cross-check against registry_version (e.g. v1.1.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  validate-release:
+    name: Full release validation and reproducible artifact build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Apache httpd and Nginx
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2 nginx
+      - name: Build consistency and exclusions check
+        run: |
+          python scripts/build.py --check
+          python scripts/nginx_exclusions.py --check
+      - name: Unit, regex safety, fuzz, and rule quality evaluation
+        run: |
+          python -m unittest discover -s tests/unit -v
+          python tests/security/check_regex_safety.py --budget-ms 50
+          python tests/fuzz/fuzz_rules.py --seed 42 --iterations 1000 --budget-ms 50
+          python scripts/evaluate_rules.py --fail-on-fp --output-dir eval-reports
+      - name: Links and metadata consistency
+        run: |
+          python scripts/check_links.py
+          if [ -n "${{ inputs.expected_tag }}" ]; then
+            python scripts/validate_metadata.py --tag "${{ inputs.expected_tag }}"
+          else
+            python scripts/validate_metadata.py
+          fi
+      - name: Apache and Nginx real-server integration tests
+        run: |
+          python tests/integration/run_apache_tests.py --binary /usr/sbin/apache2
+          python tests/integration/run_nginx_tests.py --binary /usr/sbin/nginx
+      - name: Build and verify reproducible distribution artifacts
+        run: |
+          python scripts/package_release.py --verify --output-dir dist-release
+          cd dist-release && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate-artifacts
+          path: |
+            dist-release/
+            eval-reports/
+          if-no-files-found: error
