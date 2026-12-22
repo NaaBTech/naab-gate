@@ -15,19 +15,19 @@ _Last updated: 2026-12-22 (comprehensive v1.1 improvements on local branch `feat
 ## Verification baseline — `feature/v1.1-comprehensive-improvements` (local, exact values)
 
 - Build consistency: PASS (`python scripts/build.py --check`, 32 rules: 29 core, 3 bots, 0 Nginx exclusions)
-- Nginx exclusions check: PASS (`python scripts/nginx_exclusions.py --check`)
-- Unit tests: **53/53 PASS** (1.067 s)
-- Regex safety: PASS (`check_regex_safety.py --budget-ms 50`; worst `NG-006` 13.14 ms / 50 ms)
-- Fuzz testing: PASS (`fuzz_rules.py --seed 42 --iterations 1000 --budget-ms 50`; 165 hits, worst `NG-027` 16.579 ms / 50 ms)
-- Independent rule evaluation: PASS (`evaluate_rules.py --fail-on-fp`; `TP=58 TN=60 FP=0 FN=2 precision=1.0 recall=0.9667 fpr=0.0`; documented FN gaps: `MAL-012`, `MAL-059`)
+- Nginx exclusions check: PASS (`python scripts/nginx_exclusions.py --check`; subpath boundary fix `(?:/.*|$)` verified)
+- Unit tests: **58 passed, 1 skipped** (`59` total, 1.116 s; symlink test skipped due to Windows privilege)
+- Regex safety: PASS (`check_regex_safety.py --budget-ms 50`; worst `NG-006` 13.34 ms / 50 ms)
+- Fuzz testing: PASS (`fuzz_rules.py --seed 42 --iterations 1000 --budget-ms 50`; 165 hits, worst `NG-027` 12.982 ms / 50 ms)
+- Independent rule evaluation: PASS (`evaluate_rules.py --fail-on-fp`; **`TP=59 TN=60 FP=0 FN=1 precision=1.0 recall=0.9833 fpr=0.0`**; `MAL-012` fixed by `NG-003`; documented FN gap: `MAL-059`)
 - Documentation links: PASS (`python scripts/check_links.py`; 114 relative links, 0 broken)
 - Metadata consistency: PASS (`python scripts/validate_metadata.py`; `registry_version=1.0.0`)
-- Release package verify: PASS (`python scripts/package_release.py --verify`; 122133 bytes, SHA-256 `62680d447afd2614e0a4e220319562670f46542b61599cf3da437622be81898e`, extraction + round-trip PASS)
+- Release package verify: PASS (`python scripts/package_release.py --verify`; 123272 bytes, SHA-256 `5124c2161e466f12417dbfc5dda7c7caa584f19fc7b7390d0ea03bb6e436fcd8`, extraction + round-trip PASS)
 - Workflow YAML parse: PASS (all 4 files: `ci.yml`, `release-validate.yml`, `scheduled.yml`, `soak-scheduled.yml`)
-- Apache integration: **318/318 PASS** — Apache 2.4.54 (Win64, local; includes new `[modes]` & JSON logging checks)
-- Apache local benchmark: 400 req/phase, conc 4 (`baseline` 0.707 ms, `disabled_mode` 1.234 ms, `naab_gate_core` 1.830 ms, `naab_gate_core_monitor` 1.608 ms, `naab_gate_core_attacks` 1.213 ms; `compare_benchmarks.py` verified)
-- Apache short soak smoke test: 5.002 s, conc 4, 7966 req (`1592.5 req/s`), 0 errors, 7148 benign (`0` blocked), 818 malicious (`788` blocked), p50 2.387 ms, p95 3.395 ms, p99 4.030 ms (`log_growth_bytes: null` — no access log configured in harness)
-- **Not executed locally (no Nginx binary installed):** `tests/integration/run_nginx_tests.py`, Nginx `bench.py`, and Linux CI runs for the new branch. Must run via Linux CI before merging/releasing.
+- Apache integration: **321/321 PASS** — Apache 2.4.54 (Win64, local; includes `[modes]`, `[S=N]` downstream rewrite preservation, JSON logging redaction/escaping)
+- Apache benchmark before/after (`2.4.54`, 400 req/phase, conc 4): `disabled_mode` 1.234 → **1.026 ms** (-16.86%), `naab_gate_core` 1.830 → **1.424 ms** (-22.19%), `naab_gate_core_monitor` 1.608 → **1.479 ms** (-8.02%), `core+bots` 2.055 → **1.688 ms** (-17.86%), `core_attacks` 1.213 → **0.775 ms** (-36.11%, +77.64% conc RPS)
+- Apache 20s controlled soak (with JSON security log): 44092 req in 20.001 s (`2204.5 req/s`), 0 errors, 39684 benign (`0` blocked), 4408 malicious (`4348` blocked, `60` unblocked = 100% `MAL-059` only), `log_growth_bytes: 1194113` (4348 valid JSON lines), p50 1.706 ms, p95 2.317 ms, p99 2.757 ms
+- **Not executed locally (no Docker / WSL distro / Nginx binary installed):** `tests/integration/run_nginx_tests.py`, Nginx `bench.py`, PHP-under-Apache live integration (PHP 8.3.36 CLI present, not wired in static harness), and remote Linux CI / CodeQL runs (branch not pushed).
 - WordPress staging (prior baseline): WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed FP; WooCommerce 11.4.1 PASS in staging.
 
 ## Completed milestones

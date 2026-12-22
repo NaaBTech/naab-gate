@@ -304,23 +304,32 @@ def main():
         s_typo, _, _ = request(inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
         results.check("modes: invalid mode fails safe to blocking (403)", s_typo == 403, f"got {s_typo}")
 
-        print("[exclusions] scoped NG-003 exclusion on /search/ GET only")
+        print("[exclusions] scoped NG-003 exclusion on /search GET (incl. subpath, not /search-admin)")
         custom_excl = nginx_exclusions.render_exclusions_maps(
             all_rules,
             {"schema_version": 1, "exclusions": [
-                {"rule": "NG-003", "path_prefix": "/search/", "methods": ["GET"], "reason": "test scoped exclusion"}
+                {"rule": "NG-003", "path_prefix": "/search", "methods": ["GET"], "reason": "test scoped exclusion"},
+                {"rule": "NG-007", "hosts": ["excluded.example"], "path_prefix": "/docs/", "reason": "test multi host exclusion"},
             ]},
             version,
         )
         inst.set_includes(core_maps, core_server, mode_default, custom_excl); inst.reload()
         s_ex_ok, _, _ = request(inst.port, {"method": "GET", "path": "/search/?id=1%20UNION%20SELECT%201"})
         results.check("exclusions: NG-003 allowed on GET /search/", s_ex_ok != 403 and s_ex_ok < 500, f"got {s_ex_ok}")
+        s_ex_sub, _, _ = request(inst.port, {"method": "GET", "path": "/search/results?id=1%20UNION%20SELECT%201"})
+        results.check("exclusions: NG-003 allowed on GET /search/results", s_ex_sub != 403 and s_ex_sub < 500, f"got {s_ex_sub}")
+        s_ex_sib, _, _ = request(inst.port, {"method": "GET", "path": "/search-admin?id=1%20UNION%20SELECT%201"})
+        results.check("exclusions: NG-003 still blocks on /search-admin", s_ex_sib == 403, f"got {s_ex_sib}")
         s_ex_other, _, _ = request(inst.port, {"method": "GET", "path": "/other/?id=1%20UNION%20SELECT%201"})
         results.check("exclusions: NG-003 still blocks on /other/", s_ex_other == 403, f"got {s_ex_other}")
         s_ex_rule, _, _ = request(inst.port, {"method": "GET", "path": "/search/?q=%3Cscript%3Ealert(1)"})
         results.check("exclusions: NG-007 still blocks on /search/", s_ex_rule == 403, f"got {s_ex_rule}")
         s_ex_method, _, _ = request(inst.port, {"method": "POST", "path": "/search/?id=1%20UNION%20SELECT%201"})
         results.check("exclusions: NG-003 still blocks on POST /search/", s_ex_method == 403, f"got {s_ex_method}")
+        s_ex_host_ok, _, _ = request(inst.port, {"method": "GET", "path": "/docs/page?q=%3Cscript%3Ealert(1)", "headers": {"Host": "excluded.example"}})
+        results.check("exclusions: NG-007 allowed on excluded.example /docs/", s_ex_host_ok != 403 and s_ex_host_ok < 500, f"got {s_ex_host_ok}")
+        s_ex_host_no, _, _ = request(inst.port, {"method": "GET", "path": "/docs/page?q=%3Cscript%3Ealert(1)", "headers": {"Host": "other.example"}})
+        results.check("exclusions: NG-007 still blocks on other.example /docs/", s_ex_host_no == 403, f"got {s_ex_host_no}")
 
         print("[registry] negatives full-current, positives isolated per rule")
         inst.set_includes(core_maps, core_server, mode_default, empty_excl); inst.reload()

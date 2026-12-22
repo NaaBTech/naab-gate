@@ -74,6 +74,7 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
     tp = tn = fp = fn = 0
     fp_examples = []
     fn_examples = []
+    tp_examples = []
     per_rule = {
         r["id"]: {
             "id": r["id"],
@@ -90,8 +91,15 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
         for r in core_rules
     }
 
+    for ds_name, ds in (("malicious", mal_ds), ("benign", ben_ds)):
+        for case in ds["cases"]:
+            if not isinstance(case.get("expected_detect"), bool):
+                raise ValueError(
+                    f"{ds_name} case {case.get('id')!r} missing explicit boolean 'expected_detect'")
+
     for case in mal_ds["cases"]:
-        matched_any = False
+        expected = case["expected_detect"]
+        matched_rules = []
         for rule, rx in compiled:
             val = _extract_target(case, rule)
             t0 = time.perf_counter()
@@ -101,11 +109,16 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
             rec["total_match_us"] += dt_us
             rec["evaluations"] += 1
             if hit:
-                rec["tp"] += 1
-                matched_any = True
-        if matched_any:
+                if expected:
+                    rec["tp"] += 1
+                else:
+                    rec["fp"] += 1
+                    rec["fp_ids"].append(case["id"])
+                matched_rules.append(rule["id"])
+        if expected and matched_rules:
             tp += 1
-        else:
+            tp_examples.append({"id": case["id"], "rule_ids": matched_rules})
+        elif expected and not matched_rules:
             fn += 1
             fn_examples.append({
                 "id": case["id"],
@@ -113,9 +126,20 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
                 "path": case["path"],
                 "notes": case.get("notes", ""),
             })
+        elif not expected and matched_rules:
+            fp += 1
+            fp_examples.append({
+                "id": case["id"],
+                "app": case.get("app"),
+                "path": case["path"],
+                "rule_ids": matched_rules,
+            })
+        else:
+            tn += 1
 
     for case in ben_ds["cases"]:
-        matched_any = False
+        expected = case["expected_detect"]
+        matched_rules = []
         for rule, rx in compiled:
             val = _extract_target(case, rule)
             t0 = time.perf_counter()
@@ -125,15 +149,30 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
             rec["total_match_us"] += dt_us
             rec["evaluations"] += 1
             if hit:
-                rec["fp"] += 1
-                rec["fp_ids"].append(case["id"])
-                matched_any = True
-        if matched_any:
+                if expected:
+                    rec["tp"] += 1
+                else:
+                    rec["fp"] += 1
+                    rec["fp_ids"].append(case["id"])
+                matched_rules.append(rule["id"])
+        if expected and matched_rules:
+            tp += 1
+            tp_examples.append({"id": case["id"], "rule_ids": matched_rules})
+        elif expected and not matched_rules:
+            fn += 1
+            fn_examples.append({
+                "id": case["id"],
+                "category": case.get("category"),
+                "path": case["path"],
+                "notes": case.get("notes", ""),
+            })
+        elif not expected and matched_rules:
             fp += 1
             fp_examples.append({
                 "id": case["id"],
                 "app": case.get("app"),
                 "path": case["path"],
+                "rule_ids": matched_rules,
             })
         else:
             tn += 1
@@ -170,6 +209,7 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
         "fpr": _safe_div(fp, fp + tn),
         "fnr": _safe_div(fn, fn + tp),
         "detection_coverage": _safe_div(tp, len(mal_ds["cases"])),
+        "tp_examples": tp_examples,
         "fp_examples": fp_examples,
         "fn_examples": fn_examples,
         "rules": rule_rows,
@@ -238,7 +278,8 @@ def write_reports(report, out_dir):
     if report["fp_examples"]:
         md_lines += ["", "## False Positives", ""]
         for ex in report["fp_examples"]:
-            md_lines.append(f"- `{ex['id']}` ({ex['app']}): `{ex['path']}`")
+            md_lines.append(
+                f"- `{ex['id']}` ({ex['app']}, rules={','.join(ex.get('rule_ids', []))}): `{ex['path']}`")
     md_lines += ["", f"> {report['methodology_note']}", ""]
 
     md_path = out_dir / "evaluation-report.md"

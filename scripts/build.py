@@ -163,15 +163,16 @@ def render_block(rules, version, optional):
     lines.append("<IfModule mod_rewrite.c>")
     lines.append("RewriteEngine On")
     lines.append("")
-    lines.append("# Record disabled decision marker when disabled via mode or legacy flag.")
+    skip_all = len(rules) + 2
+    lines.append("# Record disabled decision marker when disabled via mode or legacy flag,")
+    lines.append("# and skip ONLY NaaB Gate's own rules + enforcement gates via [S=N]")
+    lines.append("# (unlike [L], [S=N] preserves downstream WordPress/app rewrites).")
     lines.append("RewriteCond %{ENV:NAAB_GATE_DISABLE} ^1$ [OR]")
     lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} ^disabled$ [NC]")
-    lines.append("RewriteRule .* - [E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled]")
-    for rule in rules:
+    lines.append(f"RewriteRule .* - [E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled,S={skip_all}]")
+    for idx, rule in enumerate(rules):
         lines.append("")
         lines.append(f"# {rule['id']} {rule['name']} [{rule['severity']}/{rule['confidence']}]")
-        lines.append("RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$")
-        lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]")
         lines.append(f"RewriteCond %{{ENV:{rule['exclusion_env']}}} !^1$")
         lines.append("RewriteCond %{ENV:NAAB_GATE_RULE} ^$")
         env_flags = (
@@ -180,26 +181,24 @@ def render_block(rules, version, optional):
             f"E=NAAB_GATE_CONFIDENCE:{rule['confidence']},"
             f"E=NAAB_GATE_CATEGORY:{rule['category']}"
         )
+        rem = len(rules) - idx - 1
+        skip_rest = f",S={rem}" if rem > 0 else ""
         if rule.get("apache_match") == "rule_pattern":
             # Pattern matches the per-directory local path (no leading slash,
             # no query string) — see NG-027 rationale in the registry.
             # [NC] is required for parity with RewriteCond [NC] and Nginx ~*.
-            lines.append(f"RewriteRule {rule['pattern']} - [NC,{env_flags}]")
+            lines.append(f"RewriteRule {rule['pattern']} - [NC,{env_flags}{skip_rest}]")
         else:
             lines.append(f"RewriteCond %{{{rule['target']}}} {rule['pattern']} [NC]")
-            lines.append(f"RewriteRule .* - [{env_flags}]")
+            lines.append(f"RewriteRule .* - [{env_flags}{skip_rest}]")
     lines.append("")
     lines.append("# Enforce decision for the first matched rule.")
     lines.append("# Monitor mode sets decision=would_block and lets the request proceed;")
     lines.append("# blocking mode (default, including unset/unknown values) returns HTTP 403.")
-    lines.append("RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$")
-    lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]")
     lines.append("RewriteCond %{ENV:NAAB_GATE_RULE} !^$")
     lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} ^monitor$ [NC]")
     lines.append("RewriteRule .* - [E=NAAB_GATE_DECISION:would_block,E=NAAB_GATE_MODE:monitor]")
     lines.append("")
-    lines.append("RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$")
-    lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]")
     lines.append("RewriteCond %{ENV:NAAB_GATE_RULE} !^$")
     lines.append("RewriteCond %{ENV:NAAB_GATE_MODE} !^monitor$ [NC]")
     lines.append("RewriteRule .* - [F,E=NAAB_GATE_DECISION:blocked,E=NAAB_GATE_MODE:blocking]")

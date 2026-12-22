@@ -121,8 +121,37 @@ class NginxExclusionsTests(unittest.TestCase):
         out1 = ng_excl.render_exclusions_maps(self.rules, cfg, "1.0.0")
         out2 = ng_excl.render_exclusions_maps(self.rules, cfg, "1.0.0")
         self.assertEqual(out1, out2)
-        self.assertIn(r"(?:example\.com)\|(?:GET)\|/search(?:/|$)", out1)
+        self.assertIn(r"(?:example\.com)\|(?:GET)\|/search(?:/.*|$)", out1)
         self.assertIn("map \"$host|$request_method|$uri\" $naab_excl_ng003 {", out1)
+        # Verify compiled exclusion regex matches /search, /search/, /search/results,
+        # and does NOT match /search-admin, wrong host, or wrong method.
+        import re as _re
+        pat = ng_excl._entry_to_map_pattern(cfg["exclusions"][0])
+        self.assertTrue(pat.startswith("~*"))
+        rx = _re.compile(pat[2:], _re.IGNORECASE)
+        self.assertIsNotNone(rx.search("example.com|GET|/search"))
+        self.assertIsNotNone(rx.search("example.com|GET|/search/"))
+        self.assertIsNotNone(rx.search("example.com|GET|/search/results"))
+        self.assertIsNone(rx.search("example.com|GET|/search-admin"))
+        self.assertIsNone(rx.search("other.example|GET|/search/results"))
+        self.assertIsNone(rx.search("example.com|POST|/search/results"))
+
+    def test_multiple_simultaneous_exclusions_isolated(self):
+        cfg = {
+            "schema_version": 1,
+            "exclusions": [
+                {"rule": "NG-003", "hosts": ["a.example"], "methods": ["GET"], "path_prefix": "/search", "reason": "r1"},
+                {"rule": "NG-003", "hosts": ["b.example"], "methods": ["POST"], "path_prefix": "/api/", "reason": "r2"},
+                {"rule": "NG-007", "path_prefix": "/docs", "reason": "r3"},
+            ],
+        }
+        self.assertEqual(ng_excl.validate_exclusions(cfg, self.valid_ids), [])
+        out = ng_excl.render_exclusions_maps(self.rules, cfg, "1.0.0")
+        self.assertIn("# r1", out)
+        self.assertIn("# r2", out)
+        self.assertIn("# r3", out)
+        # Unrelated rules still emit default-only maps.
+        self.assertIn('map "$host|$request_method|$uri" $naab_excl_ng001 {\n    default "";\n}', out)
 
 
 class NginxInstallerTests(unittest.TestCase):
@@ -209,10 +238,85 @@ class NginxInstallerTests(unittest.TestCase):
             from unittest import mock
             with mock.patch.object(ng_inst, "find_nginx_binary", return_value="/fake/nginx"):
                 with mock.patch.object(ng_inst, "_run_nginx_test", return_value=(False, "syntax error")):
-                    with self.assertRaises(ng_inst.NginxInstallError):
-                        ng_inst.install_nginx(conf, install_dir=idir, apply=True)
+                    with mock.patch.object(ng_inst, "_run_nginx_reload") as reload_mock:
+                        with self.assertRaises(ng_inst.NginxInstallError):
+                            ng_inst.install_nginx(conf, install_dir=idir, apply=True, reload_nginx=True)
+                        reload_mock.assert_not_called()
             self.assertEqual(conf.read_text(encoding="utf-8"), self.SAMPLE_CONF)
             self.assertFalse(idir.exists())
+
+    def test_detect_duplicates_ignores_comments(self):
+        conf = "# see naab-gate-maps.conf for docs\nhttp { server { listen 80; } }\n"
+        self.assertEqual(ng_inst._detect_duplicates(conf), [])
+        active = "http {\n    include /etc/nginx/naab-gate-maps.conf;\n}\n"
+        self.assertEqual(ng_inst._detect_duplicates(active), ["naab-gate-maps.conf"])
+
+    def test_invalid_log_path_and_missing_conf_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = pathlib.Path(td)
+            with self.assertRaises(ng_inst.NginxInstallError):
+                ng_inst.install_nginx(td / "does-not-exist.conf", install_dir=td / "out", apply=True)
+            conf = td / "nginx.conf"
+            conf.write_text(self.SAMPLE_CONF, encoding="utf-8")
+            for bad in ("/var/log/a;evil.log", "/var/log/a b.log", "/var/log/a\n.log", "/var/log/$x.log"):
+                with self.subTest(log_path=bad):
+                    with self.assertRaises(ng_inst.NginxInstallError):
+                        ng_inst.install_nginx(
+                            conf, install_dir=td / "out", with_logging=True,
+                            log_path=bad, apply=True)
+
+    def test_separate_server_conf_and_rollback(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = pathlib.Path(td)
+            http_conf = td / "custom-nginx.conf"
+            srv_conf = td / "sites" / "example.conf"
+            srv_conf.parent.mkdir()
+            orig_http = "events { worker_connections 16; }\nhttp {\n    include sites/*.conf;\n}\n"
+            orig_srv = "server {\n    listen 8080;\n    server_name example.com;\n    location / { return 200 'ok'; }\n}\n"
+            http_conf.write_text(orig_http, encoding="utf-8")
+            srv_conf.write_text(orig_srv, encoding="utf-8")
+            idir = td / "naab-gate"
+
+            from unittest import mock
+            with mock.patch.object(ng_inst, "find_nginx_binary", return_value="/fake/nginx"):
+                with mock.patch.object(ng_inst, "_run_nginx_test", return_value=(False, "bad")):
+                    with self.assertRaises(ng_inst.NginxInstallError):
+                        ng_inst.install_nginx(http_conf, server_conf=srv_conf, install_dir=idir, apply=True)
+            self.assertEqual(http_conf.read_text(encoding="utf-8"), orig_http)
+            self.assertEqual(srv_conf.read_text(encoding="utf-8"), orig_srv)
+            self.assertFalse(idir.exists())
+
+            # Now succeed, verify status, then remove byte-exact.
+            ng_inst.install_nginx(http_conf, server_conf=srv_conf, install_dir=idir, apply=True)
+            st = ng_inst.status_nginx(http_conf, server_conf=srv_conf)
+            self.assertTrue(st["http_installed"] and st["server_installed"])
+            ng_inst.remove_nginx(http_conf, server_conf=srv_conf, apply=True)
+            self.assertEqual(http_conf.read_text(encoding="utf-8"), orig_http)
+            self.assertEqual(srv_conf.read_text(encoding="utf-8"), orig_srv)
+
+    def test_symlink_atomic_write_preserves_symlink(self):
+        with tempfile.TemporaryDirectory() as td:
+            td = pathlib.Path(td)
+            real = td / "real.conf"
+            real.write_text("old\n", encoding="utf-8")
+            link = td / "link.conf"
+            try:
+                link.symlink_to(real)
+            except OSError:
+                self.skipTest("symlinks require privilege on this OS")
+            ng_inst._write_atomic(link, "new\n", "\n")
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(real.read_text(encoding="utf-8"), "new\n")
+
+    def test_apache_skip_short_circuit_math(self):
+        htaccess = (ROOT / "dist" / "apache" / ".htaccess").read_text(encoding="utf-8")
+        # 29 core rules + 2 enforcement gates = S=31 on disabled guard.
+        self.assertIn("E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled,S=31]", htaccess)
+        # First rule skips remaining 28 rules to land on monitor gate.
+        self.assertIn("E=NAAB_GATE_CATEGORY:malformed-request,S=28]", htaccess)
+        # Redundant per-rule disabled checks are eliminated.
+        self.assertEqual(htaccess.count("RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$"), 0)
+        self.assertEqual(htaccess.count("RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]"), 0)
 
 
 class QualitySecurityAndMetadataTests(unittest.TestCase):
@@ -223,7 +327,12 @@ class QualitySecurityAndMetadataTests(unittest.TestCase):
         self.assertEqual(report["tn"] + report["fp"], report["benign_cases"])
         self.assertEqual(report["precision"], 1.0)
         self.assertEqual(report["fpr"], 0.0)
-        self.assertGreaterEqual(report["recall"], 0.9)
+        self.assertEqual(report["tp"], 59)
+        self.assertEqual(report["fn"], 1)
+        self.assertEqual([e["id"] for e in report["fn_examples"]], ["MAL-059"])
+        tp_by_id = {e["id"]: e["rule_ids"] for e in report["tp_examples"]}
+        self.assertIn("NG-003", tp_by_id["MAL-012"])
+        self.assertGreaterEqual(report["recall"], 0.95)
 
     def test_metadata_consistency_passes_and_rejects_bad_tag(self):
         ver, errors = meta_mod.validate()

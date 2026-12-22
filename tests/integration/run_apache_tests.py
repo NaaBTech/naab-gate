@@ -235,9 +235,16 @@ def main():
                           s_mon == 200, f"got {s_mon}")
 
             dis_hdr = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule .* - [E=NAAB_GATE_MODE:disabled]\n</IfModule>\n"
-            log_inst.set_htaccess(dis_hdr + core)
+            wp_tail = "\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule ^wp-virtual-page$ index.html [L]\n</IfModule>\n"
+            log_inst.set_htaccess(dis_hdr + core + wp_tail)
             s_dis, _, _ = request(log_inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
             results.check("modes: disabled mode skips inspection", s_dis == 200, f"got {s_dis}")
+            s_dis_wp, _, _ = request(log_inst.port, {"method": "GET", "path": "/wp-virtual-page"})
+            results.check("modes: disabled [S=N] preserves downstream rewrite rule", s_dis_wp == 200, f"got {s_dis_wp}")
+
+            log_inst.set_htaccess(core + wp_tail)
+            s_blk_wp, _, _ = request(log_inst.port, {"method": "GET", "path": "/wp-virtual-page"})
+            results.check("modes: blocking preserves downstream rewrite rule on benign path", s_blk_wp == 200, f"got {s_blk_wp}")
 
             typo_hdr = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule .* - [E=NAAB_GATE_MODE:bogus]\n</IfModule>\n"
             log_inst.set_htaccess(typo_hdr + core)

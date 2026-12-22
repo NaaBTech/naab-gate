@@ -140,8 +140,9 @@ def _entry_to_map_pattern(entry):
     elif path_prefix.endswith("/"):
         path_part = _escape_nginx_regex(path_prefix) + ".*"
     else:
-        # Segment boundary so "/search" does not silently match "/search-admin".
-        path_part = _escape_nginx_regex(path_prefix) + "(?:/|$)"
+        # Segment boundary so "/search" matches "/search", "/search/", and
+        # "/search/results", without matching "/search-admin".
+        path_part = _escape_nginx_regex(path_prefix) + "(?:/.*|$)"
 
     return f"~*^{host_part}\\|{method_part}\\|{path_part}$"
 

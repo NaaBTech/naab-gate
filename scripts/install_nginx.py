@@ -138,26 +138,23 @@ def _read(path):
 def _write_atomic(path, text_lf, eol):
     path = pathlib.Path(path)
     payload = text_lf.replace("\n", eol).encode("utf-8")
-    if path.is_symlink():
-        try:
-            path.write_bytes(payload)
-        except OSError as exc:
-            raise NginxInstallError(f"cannot write {path}: {exc}") from exc
-        return
+    # Resolve symlinks so replacement stays atomic on the symlink target
+    # while preserving the symlink itself.
+    target = path.resolve() if path.is_symlink() else path
     tmp_path = None
     try:
         fd, tmp_name = tempfile.mkstemp(
-            prefix=f".naabgate-{path.name}.", suffix=".tmp", dir=str(path.parent))
+            prefix=f".naabgate-{target.name}.", suffix=".tmp", dir=str(target.parent))
         tmp_path = pathlib.Path(tmp_name)
         with os.fdopen(fd, "wb") as fh:
             fh.write(payload)
             fh.flush()
             os.fsync(fh.fileno())
-        if path.exists():
-            shutil.copymode(path, tmp_path)
+        if target.exists():
+            shutil.copymode(target, tmp_path)
         else:
             os.chmod(tmp_path, 0o644)
-        os.replace(tmp_path, path)
+        os.replace(tmp_path, target)
         tmp_path = None
     except OSError as exc:
         if tmp_path is not None:
@@ -326,11 +323,30 @@ def find_top_level_blocks(text, directive_name):
 
 def _detect_duplicates(text):
     hits = []
-    for needle in ("naab-gate-maps.conf", "naab-gate-server.conf",
-                   "naab-gate-mode.conf", "naab-gate-exclusions-maps.conf"):
-        if needle in text:
-            hits.append(needle)
+    needles = (
+        "naab-gate-maps.conf",
+        "naab-gate-server.conf",
+        "naab-gate-mode.conf",
+        "naab-gate-exclusions-maps.conf",
+    )
+    for raw_line in text.splitlines():
+        line = raw_line.lstrip(" \t")
+        if not line or line.startswith("#"):
+            continue
+        if not re.match(r"^include\s+", line):
+            continue
+        for needle in needles:
+            if needle in line and needle not in hits:
+                hits.append(needle)
     return hits
+
+
+def _validate_log_path(log_path):
+    if not isinstance(log_path, str) or not log_path.strip():
+        raise NginxInstallError("log_path must be a non-empty string")
+    if any(ch in log_path for ch in "\r\n\t \"';#$"):
+        raise NginxInstallError(
+            f"invalid log_path {log_path!r} (contains whitespace, quote, ';', '#', '$', or control char)")
 
 
 def _build_http_block(version, install_dir, with_bots, with_logging):
@@ -349,6 +365,7 @@ def _build_http_block(version, install_dir, with_bots, with_logging):
 
 
 def _build_server_block(version, install_dir, with_bots, with_hardening, with_logging, log_path, indent="    "):
+    _validate_log_path(log_path)
     idir = pathlib.Path(install_dir).as_posix().rstrip("/")
     inner = indent + "    "
     lines = [f"{inner}# BEGIN NAAB GATE NGINX {version} [SERVER]"]
@@ -461,6 +478,8 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
                   with_bots=False, with_hardening=False, with_logging=False,
                   log_path="/var/log/nginx/naabgate-security.jsonl",
                   binary=None, apply=False, reload_nginx=False):
+    if with_logging:
+        _validate_log_path(log_path)
     nginx_conf = pathlib.Path(nginx_conf)
     server_path = pathlib.Path(server_conf) if server_conf else nginx_conf
     install_dir = pathlib.Path(install_dir)

@@ -60,23 +60,24 @@ that matches an early rule is cheaper than legitimate traffic.
 ## Unreleased v1.1 local snapshot: Apache 2.4.54 (Win64), 400 req/phase, concurrency 4
 
 *Not directly comparable to the Apache 2.4.72 snapshot above (different binary version,
-request count, and concurrency). Recorded as an honest local measurement of the new
-modes/unified-gate architecture (`tests/performance/results.local.json`, gitignored).*
+request count, and concurrency). Before vs after below ARE directly comparable (same
+Apache 2.4.54 binary, same machine, 400 req/phase, concurrency 4).*
 
-| Phase | Sequential mean | Sequential p95 | Concurrent (4) throughput | Concurrent p95 | Errors |
-|---|---|---|---|---|---|
-| `baseline_no_firewall` | 0.707 ms | 0.943 ms | 3633.8 req/s | 1.388 ms | 0 |
-| `disabled_mode` | 1.234 ms | 1.549 ms | 2332.0 req/s | 1.903 ms | 0 |
-| `naab_gate_core` | 1.830 ms | 2.263 ms | 1408.8 req/s | 3.714 ms | 0 |
-| `naab_gate_core_monitor` | 1.608 ms | 2.024 ms | 1524.4 req/s | 2.983 ms | 0 |
-| `naab_gate_core_plus_hardening` | 1.764 ms | 2.230 ms | 1245.9 req/s | 3.993 ms | 0 |
-| `naab_gate_core_plus_bots` | 2.055 ms | 2.807 ms | 1160.1 req/s | 4.376 ms | 0 |
-| `naab_gate_core_attacks` | 1.213 ms | 1.491 ms | 2244.0 req/s | 2.093 ms | 0 |
+### Before vs after `[S=N]` short-circuit & redundant-condition cleanup
 
-Observation: the unified enforcement gate adds per-rule `RewriteCond %{ENV:NAAB_GATE_RULE} ^$`
-and `RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$` guards to support first-match-wins
-attribution and `monitor` mode without blocking on later rules. This introduces measurable
-overhead in `disabled_mode` (+0.527 ms seq mean vs baseline) and `naab_gate_core`
-(+1.123 ms seq mean vs baseline on Apache 2.4.54). Short-circuiting `disabled_mode` safely
-(without breaking downstream WordPress rewrite rules via `[L]`) and confirming Linux CI
-Apache/Nginx deltas are tracked as follow-up optimization items.
+| Phase | Before seq mean | After seq mean | Seq delta | Before conc (4) RPS | After conc (4) RPS | RPS delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `baseline_no_firewall` | 0.707 ms | 0.773 ms | +9.34% | 3633.8 | 3416.6 | -5.98% |
+| `disabled_mode` | 1.234 ms | 1.026 ms | -16.86% | 2332.0 | 2281.2 | -2.18% |
+| `naab_gate_core` | 1.830 ms | 1.424 ms | -22.19% | 1408.8 | 1722.9 | +22.30% |
+| `naab_gate_core_monitor` | 1.608 ms | 1.479 ms | -8.02% | 1524.4 | 1818.7 | +19.31% |
+| `naab_gate_core_plus_hardening` | 1.764 ms | 1.539 ms | -12.76% | 1245.9 | 1840.0 | +47.68% |
+| `naab_gate_core_plus_bots` | 2.055 ms | 1.688 ms | -17.86% | 1160.1 | 1693.1 | +45.94% |
+| `naab_gate_core_attacks` | 1.213 ms | 0.775 ms | -36.11% | 2244.0 | 3986.2 | +77.64% |
+
+The Apache generator now emits a single `disabled` guard with `[S=len(rules)+2]` (skipping
+only NaaB Gate's own rules + enforcement gates while preserving downstream WordPress/app
+rewrites — unlike `[L]`), removes the 2 redundant `disabled` `RewriteCond`s from every
+rule and enforcement gate (62 fewer `RewriteCond` evaluations per legitimate request),
+and adds `[S=remaining]` on early rule matches. Linux CI Apache/Nginx benchmark deltas
+remain to be confirmed once the branch is pushed.

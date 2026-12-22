@@ -51,13 +51,27 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 ### Changed
 
 - `scripts/build.py`: validates rule `category` tokens and `config/nginx/exclusions.json`,
-  generates unified enforcement gates for Apache and Nginx, and copies logging templates
-  into `dist/`.
+  generates unified enforcement gates for Apache and Nginx, uses safe Apache `[S=N]`
+  short-circuiting for `disabled` mode (preserving downstream WordPress/app rewrites,
+  unlike `[L]`) and early rule matches (removing 62 redundant per-request `RewriteCond`
+  checks), and copies logging templates into `dist/`.
+- `scripts/nginx_exclusions.py`: fixed segment-boundary regex for `path_prefix` without
+  trailing `/` (`(?:/.*|$)` instead of `(?:/|$)`) so `/search` matches `/search`,
+  `/search/`, and `/search/results` without matching `/search-admin`.
+- `scripts/install_nginx.py`: atomic symlink-target writes (preserving symlinks),
+  comment-ignoring duplicate `include` detection, and strict `log_path` validation
+  against config-injection characters.
+- `rules/registry/rules.json` (`NG-003`, `NG-027`): allow bounded inline SQL comment
+  separators (`/\*[^*/]{0,20}\*/`), closing `MAL-012` (`1/**/UNION/**/SELECT/**/1`)
+  with zero false positives and no ReDoS risk.
+- `scripts/evaluate_rules.py` & `tests/soak/soak_test.py`: explicit boolean
+  `expected_detect` validation, matched `rule_ids` in evaluation reports, and per-case
+  `missed_attack_breakdown` / `unexpected_fp_counts` in soak reports.
 - `tests/performance/bench.py`: adds `--engine apache|nginx`, `disabled_mode`,
   `naab_gate_core_monitor`, and `naab_gate_core_attacks` phases, plus POSIX CPU/RSS stats.
 - `tests/integration/run_apache_tests.py` & `run_nginx_tests.py`: extended with execution
-  modes, JSON logging redaction/escaping, Nginx scoped exclusions, and `install_nginx.py`
-  round-trip checks.
+  modes, `[S=N]` downstream-rewrite preservation, JSON logging redaction/escaping, Nginx
+  scoped subpath/sibling/host exclusions, and `install_nginx.py` round-trip checks.
 - `.github/workflows/ci.yml`: adds `nginx_exclusions.py --check`, regex safety, seeded
   fuzzing, rule quality evaluation (`--fail-on-fp`), metadata validation, and Nginx
   benchmarking alongside Apache.
@@ -70,8 +84,10 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 - Apache structured JSON log collection requires server/VirtualHost `CustomLog` access.
 - LiteSpeed Enterprise and OpenLiteSpeed remain **unverified**.
 - Production-like long-duration false-positive soak remains outstanding.
-- Independent evaluation reports 2 known false-negative gaps (`MAL-012` SQL comment
-  obfuscation, `MAL-059` pipe command injection without file path).
+- Independent evaluation (`TP=59 TN=60 FP=0 FN=1`, `recall=0.9833`, `precision=1.0`,
+  `fpr=0.0`) retains 1 documented signature gap: `MAL-059` (pipe command injection
+  without file path — generic `|cmd` matching risks false positives on legitimate API
+  filters such as `fields=name|id`).
 
 ## [1.0.0] — 2026-12-21
 

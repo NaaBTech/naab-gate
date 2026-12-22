@@ -56,6 +56,10 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
     benign_total = benign_blocked = 0
     mal_total = mal_blocked = 0
     unexpected_fp = []
+    unexpected_fp_counts = collections.Counter()
+    missed_attacks = []
+    missed_attack_counts = collections.Counter()
+    missed_attack_meta = {}
     stop_at = time.monotonic() + duration_s
 
     def make_conn():
@@ -84,12 +88,37 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
                             mal_total += 1
                             if code == 403:
                                 mal_blocked += 1
+                            elif mode == "blocking":
+                                cid = case["id"]
+                                missed_attack_counts[cid] += 1
+                                if cid not in missed_attack_meta:
+                                    missed_attack_meta[cid] = {
+                                        "id": cid,
+                                        "category": case.get("category"),
+                                        "method": case["method"],
+                                        "path": case["path"],
+                                        "status": code,
+                                        "notes": case.get("notes", ""),
+                                    }
+                                if len(missed_attacks) < 20:
+                                    missed_attacks.append({
+                                        "id": cid,
+                                        "status": code,
+                                        "path": case["path"],
+                                    })
                         else:
                             benign_total += 1
                             if code == 403:
                                 benign_blocked += 1
+                                cid = case["id"]
+                                unexpected_fp_counts[cid] += 1
                                 if len(unexpected_fp) < 20:
-                                    unexpected_fp.append({"id": case["id"], "path": case["path"]})
+                                    unexpected_fp.append({
+                                        "id": cid,
+                                        "app": case.get("app"),
+                                        "status": code,
+                                        "path": case["path"],
+                                    })
                 except Exception:
                     with lock:
                         errors += 1
@@ -129,6 +158,13 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
         "benign_blocked": benign_blocked,
         "malicious_total": mal_total,
         "malicious_blocked": mal_blocked,
+        "malicious_unblocked": mal_total - mal_blocked,
+        "missed_attack_breakdown": [
+            {**missed_attack_meta[cid], "count": cnt}
+            for cid, cnt in missed_attack_counts.most_common()
+        ],
+        "missed_attack_samples": missed_attacks,
+        "unexpected_fp_counts": dict(unexpected_fp_counts.most_common()),
         "unexpected_fp_samples": unexpected_fp,
         "mean_ms": round(statistics.mean(latencies), 3) if latencies else None,
         "p50_ms": round(latencies[total // 2], 3) if latencies else None,
