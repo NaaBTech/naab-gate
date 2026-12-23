@@ -81,12 +81,12 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])union(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+(?:all(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+)?select(?:[^a-zA-Z0-9_]|$)",
+      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*/]{0,20}\\*/|[^A-Za-z0-9_])union(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d|/\\*[^*/]{0,20}\\*/)+(?:all(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d|/\\*[^*/]{0,20}\\*/)+)?select(?:[^a-zA-Z0-9_]|$)",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
-      "description": "UNION [ALL] SELECT keyword sequence with whitespace or whitespace-encoded separators.",
-      "rationale": "UNION-based SQL injection is the most common automated SQLi probe. The trailing-boundary requirement avoids matching the English phrase 'union selection'.",
+      "description": "UNION [ALL] SELECT keyword sequence with whitespace, encoded whitespace, or bounded inline SQL comment separators.",
+      "rationale": "UNION-based SQL injection is the most common automated SQLi probe, including /**/-obfuscated forms. The trailing-boundary requirement avoids matching the English phrase 'union selection', and bounded inline comments (max 20 non-*/ chars) avoid backtracking risk.",
       "compatibility_notes": "Site search for the literal phrase 'union select' will be blocked; exclude NG-003 only on the search endpoint if that is a real use case (see docs/en/wordpress.md).",
       "false_positive_scenarios": [
         "Full-text search for the phrase 'union select'"
@@ -97,7 +97,8 @@
       ],
       "positive_examples": [
         "id=1%20UNION%20SELECT%20password%20FROM%20users",
-        "q=x+union+all+select+1,2,3"
+        "q=x+union+all+select+1,2,3",
+        "id=1/**/UNION/**/SELECT/**/1"
       ],
       "negative_examples": [
         "q=union+selection+committee",
@@ -105,7 +106,7 @@
         "q=trade+union+news",
         "sort=select+name"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-22"
     },
     {
       "id": "NG-004",
@@ -827,7 +828,7 @@
       "category": "injection-signature",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])union(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+(?:all(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+(?:\\s|%20)*(?:=|%3d)|(?:<|%3c)\\s*script(?=[\\s>/%+]))",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*/]{0,20}\\*/|[^A-Za-z0-9_])union(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d|/\\*[^*/]{0,20}\\*/)+(?:all(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d|/\\*[^*/]{0,20}\\*/)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+(?:\\s|%20)*(?:=|%3d)|(?:<|%3c)\\s*script(?=[\\s>/%+]))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,

@@ -4,23 +4,46 @@ The Nginx edition is generated from the same canonical registry
 (`rules/registry/rules.json`) as the Apache edition. Patterns are shared;
 the enforcement layer is native Nginx (`map` + server-level `if`/`return`),
 designed and tested independently — not a transliteration of Apache rewrite
-semantics. Design record: `docs/architecture/nginx-edition.md`.
+semantics. Design records: `docs/architecture/nginx-edition.md` and
+`docs/architecture/modes-logging-exclusions.md`.
 
 ## Files
 
 | File | Context | Purpose |
 |---|---|---|
+| `dist/nginx/naab-gate-mode.conf` | `http {}` | Execution mode map (`blocking` default, `monitor`, `disabled`; fail-safe to `blocking`) |
+| `dist/nginx/naab-gate-exclusions-maps.conf` | `http {}` | Generated scoped exclusions from user-managed `config/nginx/exclusions.json` |
 | `dist/nginx/naab-gate-maps.conf` | `http {}` | One `map` per core rule; yields the rule ID on match |
-| `dist/nginx/naab-gate-server.conf` | `server {}` | One `if` per rule: sets `$naab_rule`, returns 403 |
-| `dist/nginx/naab-gate-bots-maps.conf` + `naab-gate-bots-server.conf` | http/server | Optional NG-101…103 (off by default) |
+| `dist/nginx/naab-gate-server.conf` | `server {}` | Single enforcement gate: respects mode + exclusions, sets attribution vars, returns 403 only in `blocking` |
+| `dist/nginx/naab-gate-bots-maps.conf` + `naab-gate-bots-server.conf` | http/server | Optional NG-101...103 (off by default) |
 | `dist/nginx/naab-gate-hardening.conf` | `server {}` | Optional sensitive-file denies + security headers |
+| `dist/nginx/naab-gate-logging.conf` | `http {}` | Optional structured JSON security log (`log_format naabgate_json escape=json`) |
 
-## Installation
+## Automated safe installation (recommended)
+
+Use `scripts/install_nginx.py` (dry-run by default):
+
+```bash
+python scripts/install_nginx.py discover
+python scripts/install_nginx.py install --conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf
+# Review the plan, then apply with automatic backup, nginx -t check, and rollback on failure:
+python scripts/install_nginx.py install --conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes
+# Reload is explicit and only runs after nginx -t succeeds:
+python scripts/install_nginx.py install --conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes --reload
+```
+
+Other subcommands: `status`, `verify`, `remove` (also dry-run by default; pass `--yes` to apply).
+See `--help` for explicit paths, `--bots`, `--hardening`, and `--logging`.
+
+## Manual installation
 
 ```nginx
 # In nginx.conf, inside http {}:
+include /path/to/naab-gate/dist/nginx/naab-gate-mode.conf;
+include /path/to/naab-gate/dist/nginx/naab-gate-exclusions-maps.conf;
 include /path/to/naab-gate/dist/nginx/naab-gate-maps.conf;
 # Optional: include /path/to/naab-gate/dist/nginx/naab-gate-bots-maps.conf;
+# Optional: include /path/to/naab-gate/dist/nginx/naab-gate-logging.conf;
 
 # Inside each server {} to protect:
 include /path/to/naab-gate/dist/nginx/naab-gate-server.conf;
@@ -39,29 +62,45 @@ curl -o /dev/null -w "%{http_code}\n" "https://YOUR-SITE/?id=1%20UNION%20SELECT%
 curl -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/.env                               # 403
 ```
 
-## Rule attribution logging
+## Execution modes and structured JSON logging
 
-Add a log format in `http {}` (or use it alongside your existing format):
+Set `$naab_gate_mode` to `blocking` (default), `monitor` (logs `would_block` and allows
+the request through without later rules blocking it), or `disabled`. Invalid values fail
+safe to `blocking`.
 
-```nginx
-log_format naabgate '$time_iso8601 $request_method $request_uri $status $naab_rule';
-access_log /var/log/nginx/naabgate-access.log naabgate;
+Full JSON schema, privacy redaction (logs `$uri` without `$args`, no Cookie/Authorization/body),
+and trusted-proxy `set_real_ip_from` guidance: [modes-and-logging.md](modes-and-logging.md).
+
+## Rule exclusions (user-managed, survives regeneration)
+
+Do **not** edit generated `dist/nginx/*.conf` files. Manage scoped exclusions in
+`config/nginx/exclusions.json` (schema v1), then compile and verify:
+
+```json
+{
+  "schema_version": 1,
+  "exclusions": [
+    {
+      "rule": "NG-003",
+      "hosts": ["example.com"],
+      "methods": ["GET"],
+      "path_prefix": "/search/",
+      "reason": "Legacy documentation search allows SQL keyword examples"
+    }
+  ]
+}
 ```
 
-Blocked lines end with the rule ID (e.g. `NG-003`); other lines end with `-`
-(empty `$naab_rule`). Define `set $naab_rule "";` at the top of each protected
-`server {}` if your main access log also references the variable.
+```bash
+python scripts/nginx_exclusions.py --check
+python scripts/build.py
+```
 
-## Exclusions
-
-Nginx maps have no per-request exclusion mechanism comparable to Apache's
-E-flag capture. To exclude a rule, comment out **both** its `map` block in the
-maps file and its `if` line in the server file (regeneration restores them —
-treat generated files as build output and prefer a local copy you maintain).
-Scoped exclusions (one path only) are not provided by the generated edition;
-use `location`-specific includes (include the server file inside selected
-`location` blocks only where your architecture allows) or regenerate without
-the rule via the build tooling conversation in `scripts/build.py`.
+The compiler validates rule IDs against `rules/registry/rules.json`, rejects malformed
+hosts/methods/paths (including `..` and injection characters) and empty reasons, enforces
+segment boundaries when `path_prefix` has no trailing `/`, and produces deterministic
+`map "$host|$request_method|$uri" $naab_excl_ngXXX` rules in
+`dist/nginx/naab-gate-exclusions-maps.conf`.
 
 ## Variable mapping (why semantics match)
 
@@ -77,17 +116,21 @@ the rule via the build tooling conversation in `scripts/build.py`.
 ## Limitations
 
 - Same product limits as the Apache edition: no request-body/upload inspection,
-  no scoring/rate limiting (see [limitations.md](limitations.md)).
+  no scoring/rate limiting (see [limitations.md](limitations.md) and
+  [advanced-protection.md](advanced-protection.md)).
 - Oversized-URL rules (NG-015/NG-024) only fire when Nginx header buffers are
   raised (`large_client_header_buffers`); otherwise Nginx itself answers 414.
-- Server-level `if` blocks are evaluated in order until the first match returns 403;
-  keep the generated order (registry order) for attribution semantics.
-- Tested with Nginx 1.31.11 (Windows, local harness) and the Linux CI job
-  (`apt-get install nginx`). LiteSpeed/OpenLiteSpeed remain **unverified** —
-  this edition is not claimed for them.
+- Server-level `if` blocks are evaluated in order until the first match sets `$naab_rule`;
+  a single gate at the bottom performs `return 403;` in `blocking` mode. Keep the
+  generated order (registry order) for attribution semantics.
+- Tested with Nginx 1.31.11 (earlier baseline) and Linux CI (`apt-get install nginx`).
+  Note: in environments without a local Nginx binary, new v1.1 Nginx features are verified
+  by unit tests and must be confirmed by the Linux CI Nginx integration job.
+  LiteSpeed/OpenLiteSpeed remain **unverified** — this edition is not claimed for them.
 
 ## Tests
 
 `python tests/integration/run_nginx_tests.py --binary /path/to/nginx` runs the
-fixture corpus, full-ruleset negatives, and per-rule isolated positives against
-a real Nginx (269 checks at time of writing).
+fixture corpus, full-ruleset negatives, per-rule isolated positives, execution modes,
+scoped exclusions, JSON logging, hardening headers, and `install_nginx.py` round-trip
+checks with real `nginx -t`.

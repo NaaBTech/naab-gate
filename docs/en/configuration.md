@@ -46,6 +46,26 @@ Rules for using exclusions:
 - One exclusion per rule ID; the env var is `NAAB_GATE_EXCLUDE_<ID without dash>`.
 - Re-test after adding: the excluded shape should pass, unrelated attacks should still 403.
 
+## Execution modes (`blocking`, `monitor`, `disabled`)
+
+NaaB Gate supports three consistent execution modes on both Apache and Nginx:
+
+- `blocking` (default, and fail-safe for invalid values): blocks matching requests with `403`.
+- `monitor`: detects and records matched rules as `would_block` without blocking.
+- `disabled`: skips NaaB Gate inspection without uninstalling.
+
+On Apache, set `NAAB_GATE_MODE` before the core block via E-flag:
+
+```apache
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule .* - [E=NAAB_GATE_MODE:monitor]
+</IfModule>
+```
+
+Full mode precedence, Nginx configuration, JSON log schemas, privacy redaction, and
+trusted-proxy guidance: [modes-and-logging.md](modes-and-logging.md).
+
 ## Emergency off-switch
 
 ```apache
@@ -55,10 +75,10 @@ Rules for using exclusions:
 </IfModule>
 ```
 
-Placed before the core block, this disables every core rule. It is a debugging aid for
-diagnosing a suspected false positive ("is it NaaB Gate at all?") — the site is unprotected
-while it is present. Remove it as soon as diagnosis is done. (The optional bots module has
-its own guards; disable it by removing its block.)
+Placed before the core block, this legacy shortcut disables every core and bots rule
+(equivalent to `NAAB_GATE_MODE:disabled`). It is a debugging aid for diagnosing a
+suspected false positive ("is it NaaB Gate at all?") — the site is unprotected while it
+is present. Remove it as soon as diagnosis is done.
 
 ## What you should not configure
 

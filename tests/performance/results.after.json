@@ -1,0 +1,184 @@
+{
+  "engine": "apache",
+  "binary": "httpd.exe",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.1",
+  "requests_per_phase": 400,
+  "concurrency": 4,
+  "corpus_cases": 37,
+  "attack_corpus_cases": 10,
+  "phases": {
+    "baseline_no_firewall": {
+      "sequential": {
+        "requests": 400,
+        "concurrency": 1,
+        "errors": 0,
+        "elapsed_s": 0.311,
+        "requests_per_s": 1285.8,
+        "mean_ms": 0.773,
+        "p50_ms": 0.625,
+        "p95_ms": 0.969,
+        "p99_ms": 1.185
+      },
+      "concurrent": {
+        "requests": 400,
+        "concurrency": 4,
+        "errors": 0,
+        "elapsed_s": 0.117,
+        "requests_per_s": 3416.6,
+        "mean_ms": 1.001,
+        "p50_ms": 0.732,
+        "p95_ms": 1.268,
+        "p99_ms": 13.12
+      }
+    },
+    "disabled_mode": {
+      "sequential": {
+        "requests": 400,
+        "concurrency": 1,
+        "errors": 0,
+        "elapsed_s": 0.412,
+        "requests_per_s": 970.3,
+        "mean_ms": 1.026,
+        "p50_ms": 1.002,
+        "p95_ms": 1.496,
+        "p99_ms": 1.748
+      },
+      "concurrent": {
+        "requests": 400,
+        "concurrency": 4,
+        "errors": 0,
+        "elapsed_s": 0.175,
+        "requests_per_s": 2281.2,
+        "mean_ms": 1.654,
+        "p50_ms": 1.259,
+        "p95_ms": 1.922,
+        "p99_ms": 19.471
+      }
+    },
+    "naab_gate_core": {
+      "sequential": {
+        "requests": 400,
+        "concurrency": 1,
+        "errors": 0,
+        "elapsed_s": 0.572,
+        "requests_per_s": 699.7,
+        "mean_ms": 1.424,
+        "p50_ms": 1.326,
+        "p95_ms": 1.971,
+        "p99_ms": 2.456
+      },
+      "concurrent": {
+        "requests": 400,
+        "concurrency": 4,
+        "errors": 0,
+        "elapsed_s": 0.232,
+        "requests_per_s": 1722.9,
+        "mean_ms": 2.089,
+        "p50_ms": 1.781,
+        "p95_ms": 2.646,
+        "p99_ms": 21.977
+      }
+    },
+    "naab_gate_core_monitor": {
+      "sequential": {
+        "requests": 400,
+        "concurrency": 1,
+        "errors": 0,
+        "elapsed_s": 0.593,
+        "requests_per_s": 674.0,
+        "mean_ms": 1.479,
+        "p50_ms": 1.336,
+        "p95_ms": 1.742,
+        "p99_ms": 2.53
+      },
+      "concurrent": {
+        "requests": 400,
+        "concurrency": 4,
+        "errors": 0,
+        "elapsed_s": 0.22,
+        "requests_per_s": 1818.7,
+        "mean_ms": 2.069,
+        "p50_ms": 1.891,
+        "p95_ms": 2.669,
+        "p99_ms": 13.554
+      }
+    },
+    "naab_gate_core_plus_hardening": {
+      "sequential": {
+        "requests": 400,
+        "concurrency": 1,
+        "errors": 0,
+        "elapsed_s": 0.618,
+        "requests_per_s": 647.6,
+        "mean_ms": 1.539,
+        "p50_ms": 1.404,
+        "p95_ms": 1.988,
+        "p99_ms": 2.436
+      },
+      "concurrent": {
+        "requests": 400,
+        "concurrency": 4,
+        "errors": 0,
+        "elapsed_s": 0.217,
+        "requests_per_s": 1840.0,
+        "mean_ms": 2.014,
+        "p50_ms": 1.669,
+        "p95_ms": 2.51,
+        "p99_ms": 16.972
+      }
+    },
+    "naab_gate_core_plus_bots": {
+      "sequential": {
+        "requests": 400,
+        "concurrency": 1,
+        "errors": 0,
+        "elapsed_s": 0.677,
+        "requests_per_s": 590.6,
+        "mean_ms": 1.688,
+        "p50_ms": 1.454,
+        "p95_ms": 2.062,
+        "p99_ms": 12.896
+      },
+      "concurrent": {
+        "requests": 400,
+        "concurrency": 4,
+        "errors": 0,
+        "elapsed_s": 0.236,
+        "requests_per_s": 1693.1,
+        "mean_ms": 2.101,
+        "p50_ms": 1.867,
+        "p95_ms": 2.73,
+        "p99_ms": 13.387
+      }
+    },
+    "naab_gate_core_attacks": {
+      "sequential": {
+        "requests": 400,
+        "concurrency": 1,
+        "errors": 0,
+        "elapsed_s": 0.312,
+        "requests_per_s": 1283.7,
+        "mean_ms": 0.775,
+        "p50_ms": 0.741,
+        "p95_ms": 0.974,
+        "p99_ms": 1.193
+      },
+      "concurrent": {
+        "requests": 400,
+        "concurrency": 4,
+        "errors": 0,
+        "elapsed_s": 0.1,
+        "requests_per_s": 3986.2,
+        "mean_ms": 0.986,
+        "p50_ms": 0.939,
+        "p95_ms": 1.273,
+        "p99_ms": 1.744
+      }
+    }
+  },
+  "baseline_sanity_status": 200,
+  "resource_usage": null,
+  "concurrent_overhead_pct": 49.57,
+  "note": "Localhost loopback, throwaway server, static fixture site returning tiny bodies. Relative overhead on a real PHP application will be smaller; absolute numbers are machine-specific and must not be quoted as product-wide guarantees."
+}

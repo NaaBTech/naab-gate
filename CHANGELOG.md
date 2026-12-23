@@ -6,6 +6,96 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Execution modes (`blocking`, `monitor`, `disabled`)** for both Apache and Nginx via
+  unified single enforcement gates: `blocking` remains the default and fail-safe for
+  invalid values; `monitor` detects and attributes the first matched rule as
+  `would_block` without later rules (including optional `bots`) blocking the request;
+  `disabled` (and legacy Apache `NAAB_GATE_DISABLE=1`) bypasses inspection without
+  uninstalling.
+- **Structured JSON security logging** configs (`rules/apache/logging.conf` →
+  `dist/apache/naab-gate-logging.conf`, `rules/nginx/logging.conf` →
+  `dist/nginx/naab-gate-logging.conf`) with timestamp, rule ID, severity, confidence,
+  category, source IP, host, path-only URI (no query string), method, User-Agent, mode,
+  and decision. Redacts cookies, `Authorization`, passwords/query strings, and POST bodies;
+  documents trusted-proxy setup (`mod_remoteip` / `set_real_ip_from`) and Apache
+  server/VHost vs `.htaccess` logging limits.
+- **User-managed Nginx exclusions** (`config/nginx/exclusions.json`, schema v1) compiled
+  and validated by `scripts/nginx_exclusions.py` into
+  `dist/nginx/naab-gate-exclusions-maps.conf` (scoped by `rule`, `hosts`, `methods`,
+  `path_prefix`, with required `reason`; survives regeneration).
+- **Automated safe Nginx installer** (`scripts/install_nginx.py`): `discover`, `status`,
+  `install`, `remove`, `verify`; brace/comment/quote-aware block parser, strict marker
+  grammar, BOM/mixed-EOL refusal, dry-run default (`--yes` to apply), timestamped backups,
+  atomic writes, `nginx -t` validation with automatic rollback on failure, and explicit
+  `--reload`.
+- **Independent security & benign corpora, fuzzing, regex safety, and rule evaluator:**
+  `tests/corpus/malicious.json` (60 attack cases), `tests/corpus/benign.json` (60
+  realistic benign cases), `tests/security/check_regex_safety.py`,
+  `tests/fuzz/fuzz_rules.py` (deterministic seeded fuzzing), and
+  `scripts/evaluate_rules.py` (JSON/CSV/Markdown metrics + `--fail-on-fp` CI gate).
+- **Release engineering & observability tooling:** `scripts/validate_metadata.py`
+  (single-source version check against `rules/registry/rules.json`, dist markers,
+  changelog, rule reference, package list, ASCII digits in docs, optional `--tag`),
+  `MANIFEST.json` provenance/SBOM-lite output in `scripts/package_release.py`,
+  `scripts/compare_benchmarks.py`, `tests/soak/soak_test.py`,
+  `.github/workflows/release-validate.yml` (`workflow_dispatch`, no auto-publish), and
+  `.github/workflows/soak-scheduled.yml`.
+- **Documentation (EN/FA + ADR):** `docs/{en,fa}/modes-and-logging.md`,
+  `docs/{en,fa}/advanced-protection.md` (field-by-field inspection matrix + optional
+  non-bundled ModSecurity/OWASP CRS guidance), `docs/en/compatibility.md` (Linux distros,
+  hosting panels, reverse proxies/CDNs, unverified LiteSpeed/OpenLiteSpeed),
+  `docs/en/release-process.md`, and `docs/architecture/modes-logging-exclusions.md`.
+
+### Changed
+
+- `scripts/build.py`: validates rule `category` tokens and `config/nginx/exclusions.json`,
+  generates unified enforcement gates for Apache and Nginx, uses safe Apache `[S=N]`
+  short-circuiting for `disabled` mode (preserving downstream WordPress/app rewrites,
+  unlike `[L]`) and early rule matches (removing 62 redundant per-request `RewriteCond`
+  checks), honors `REDIRECT_NAAB_GATE_*` across Apache internal redirects (so scoped
+  exclusions, `monitor`, and `disabled` survive WordPress/Laravel `index.php` rewrites),
+  and copies logging templates into `dist/`.
+- `scripts/nginx_exclusions.py`: fixed segment-boundary regex for `path_prefix` without
+  trailing `/` (`(?:/.*|$)` instead of `(?:/|$)`) so `/search` matches `/search`,
+  `/search/`, and `/search/results` without matching `/search-admin`.
+- `scripts/install_nginx.py`: atomic symlink-target writes (preserving symlinks),
+  comment-ignoring duplicate `include` detection, and strict `log_path` validation
+  against config-injection characters.
+- `rules/registry/rules.json` (`NG-003`, `NG-027`): allow bounded inline SQL comment
+  separators (`/\*[^*/]{0,20}\*/`), closing `MAL-012` (`1/**/UNION/**/SELECT/**/1`)
+  with zero false positives and no ReDoS risk.
+- `scripts/evaluate_rules.py` & `tests/soak/soak_test.py`: explicit boolean
+  `expected_detect` validation, matched `rule_ids` in evaluation reports, and per-case
+  `missed_attack_breakdown` / `unexpected_fp_counts` in soak reports.
+- `tests/performance/bench.py`: adds `--engine apache|nginx`, `disabled_mode`,
+  `naab_gate_core_monitor`, and `naab_gate_core_attacks` phases, plus POSIX CPU/RSS stats.
+- `tests/integration/run_apache_tests.py` & `run_nginx_tests.py`: extended with execution
+  modes, `[S=N]` downstream-rewrite preservation, JSON logging redaction/escaping, Nginx
+  scoped subpath/sibling/host exclusions, and `install_nginx.py` round-trip checks.
+- `.github/workflows/ci.yml`: adds `nginx_exclusions.py --check`, regex safety, seeded
+  fuzzing, rule quality evaluation (`--fail-on-fp`), metadata validation, and Nginx
+  benchmarking alongside Apache.
+- Updated `README.md`, `docs/fa/README.md`, and EN/FA `nginx`, `configuration`,
+  `logging`, `limitations`, `performance`, and `compatibility` docs to match.
+
+### Known limitations (unchanged)
+
+- No POST-body, upload, JSON, or XML body inspection in core (`.htaccess` / Nginx map).
+- Apache structured JSON log collection requires server/VirtualHost `CustomLog` access;
+  on `Action`/CGI internal redirects, Apache renames env vars to `REDIRECT_NAAB_GATE_*`
+  on the final request while `env=NAAB_GATE_RULE` still evaluates the initial request
+  (`env=REDIRECT_NAAB_GATE_RULE` does not fire). Use the commented opt-in
+  `naabgate_json_cgi` format in `dist/apache/naab-gate-logging.conf` and coalesce
+  `redirect_*` fields in your log shipper.
+- LiteSpeed Enterprise and OpenLiteSpeed remain **unverified**.
+- Production-like long-duration false-positive soak remains outstanding.
+- Independent evaluation (`TP=59 TN=60 FP=0 FN=1`, `recall=0.9833`, `precision=1.0`,
+  `fpr=0.0`) retains 1 documented signature gap: `MAL-059` (pipe command injection
+  without file path — generic `|cmd` matching risks false positives on legitimate API
+  filters such as `fields=name|id`).
+
 ## [1.0.0] — 2026-12-21
 
 First stable release (originally published 2026-12-20 at `3dac636`, rebuilt and re-tagged

@@ -1,27 +1,36 @@
 # Development Status
 
-_Last updated: 2026-12-20 (final-audit + public-release session). Verify hashes/runs live before acting._
+_Last updated: 2026-12-22 (comprehensive v1.1 improvements on local branch `feature/v1.1-comprehensive-improvements`). Verify hashes/runs live before acting._
 
 | Field | Value |
 |---|---|
-| Current version | `1.0.0` (stable, published: tag `v1.0.0` + GitHub Release; repository made **public** 2026-12-20 after the final-audit round, owner-authorized) |
-| Release tag | `v1.0.0` → annotated tag object `b6310452…`, target commit `ea80694407b82b94605043b9e5b5f389a3086267` (rebuilt 2026-12-20; rc.2 tag `v0.1.0-rc.2` → `836cf59…` preserved) |
-| GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v1.0.0 (stable Release; assets: `naab-gate-1.0.0-apache.zip`, `SHA256SUMS` — rebuilt at `ea80694`, download-verified; sha256 recorded in `SHA256SUMS`) |
-| Main commit (at release) | `ea80694407b82b94605043b9e5b5f389a3086267` (merge of PR #19 — **the current `v1.0.0` tag target**) |
-| Current main HEAD | `ea80694407b82b94605043b9e5b5f389a3086267` (merge of PR #19) |
-| Active development branch | `fix/ng027-case-and-final-hardening` (based on `main` @ `ea80694`) |
-| Default branch | `main` (repository made **public** 2026-12-20, owner-authorized; description/topics/homepage configured) |
-| Latest verified CI runs | main push CI `50678909399` success @ `ea80694`; main CodeQL `50678908864` success @ `ea80694`; PR #19 CI `50678763722` success @ `e9d9ee7` |
+| Current published version | `1.0.0` (stable, published: tag `v1.0.0` + GitHub Release; repository is **public**) |
+| Release tag | `v1.0.0` → annotated tag object `f45d6d49729f473dbd0d94893e8097bd79820939`, target commit `9057be72fada9f0fc866b1e4b9779ce3f0903377` (rc.2 tag `v0.1.0-rc.2` → `836cf59…` preserved) |
+| GitHub Release | https://github.com/NaaBTech/naab-gate/releases/tag/v1.0.0 (stable Release; assets: `naab-gate-1.0.0-apache.zip`, `SHA256SUMS` — 90062 bytes, SHA-256 `16935fda801618e494c39634d41c877d3b9a6ab95e8987d54687af2c8a513c9b`, download-verified) |
+| Main commit (current) | `1b2bdea` (merge of PR #21 — `CHANGELOG.md` aligned with empty `[Unreleased]`, `[1.0.0]`, `[0.1.0-rc.2]`) |
+| Active development branch | `feature/v1.1-comprehensive-improvements` (based on `main` @ `1b2bdea`, **local only — not pushed**) |
+| Default branch | `main` (public, PVR, secret scanning, push protection, Dependabot alerts & security updates, branch protection enabled) |
+| Latest verified CI runs (on `main`/`v1.0.0`) | `v1.0.0` @ `9057be7`: CI `50745004015` success, CodeQL `50744725320` success (39/39 unit, 309/309 Apache, 290/290 Nginx) |
 
-## Verification baseline (exact values)
+## Verification baseline — `feature/v1.1-comprehensive-improvements` (local, exact values)
 
-- Build consistency: PASS (`python scripts/build.py --check`, 32 rules)
-- Unit tests: 39/39 PASS (27 at original 1.0.0 + 3 final-audit + 2 brand-spelling + 7 deep-audit/parity regression tests)
-- Apache integration: 309/309 PASS — Apache 2.4.54 (Win64, local); 288/288 at `v1.0.0` @ `ea80694`
-- Nginx integration: 290/290 PASS — Linux CI (269/269 at `v1.0.0` @ `ea80694`)
-- WordPress staging: WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed false positives
-- WooCommerce: 11.4.1 — shop/cart/checkout (COD test gateway)/registration/REST/webhook/admin all PASS in staging
-- Release asset: downloaded post-publish, checksum MATCH, extracted installer install/status/remove byte-exact PASS
+- Build consistency: PASS (`python scripts/build.py --check`, 32 rules: 29 core, 3 bots, 0 Nginx exclusions)
+- Nginx exclusions check: PASS (`python scripts/nginx_exclusions.py --check`; subpath boundary fix `(?:/.*|$)` verified)
+- Unit tests: **58 passed, 2 skipped** (`60` total, 1.142 s; symlink + POSIX non-root readonly dir tests skipped on Windows, ready for Linux CI)
+- Regex safety: PASS (`check_regex_safety.py --budget-ms 50`; worst `NG-006` 20.95 ms / 50 ms)
+- Fuzz testing: PASS (`fuzz_rules.py --seed 42 --iterations 1000 --budget-ms 50`; 165 hits, worst `NG-027` 12.524 ms / 50 ms)
+- Independent rule evaluation: PASS (`evaluate_rules.py --fail-on-fp`; **`TP=59 TN=60 FP=0 FN=1 precision=1.0 recall=0.9833 fpr=0.0`**; `MAL-012` fixed by `NG-003`; documented FN gap: `MAL-059`)
+- Documentation links: PASS (`python scripts/check_links.py`; 114 relative links, 0 broken)
+- Metadata consistency: PASS (`python scripts/validate_metadata.py`; `registry_version=1.0.0`)
+- Release package verify: PASS (`python scripts/package_release.py --verify`; 126564 bytes, SHA-256 `4c76ca2c5ca96140f20e1392ab5fa17d74fe1ec19ed8c57c1737d2892e898cc1`, extraction + round-trip PASS)
+- Workflow YAML parse: PASS (all 4 files: `ci.yml`, `release-validate.yml`, `scheduled.yml`, `soak-scheduled.yml`)
+- Apache integration: **325/325 PASS** — Apache 2.4.54 (Win64, local; includes `[modes]`, `[S=N]` downstream rewrite preservation, `REDIRECT_NAAB_GATE_*` scoped exclusion/monitor/disabled across `index.html` internal redirects, JSON logging redaction/escaping)
+- Apache 2.4.54 + PHP 8.3.36 (CGI, front-controller + `naabgate_json_cgi`): **15/15 PASS** (blocking, `MAL-012`, POST JSON body passthrough, monitor, disabled `[S=N]`, scoped exclusion `/search/` vs `/other/`, scoped monitor, scoped disabled, invalid mode fail-safe, zero secret leakage, 8 valid JSON events, exact `NG-003`/`would_block`/`monitor`/`high`/`sql-injection` coalescing via `redirect_*`).
+- Apache benchmark before/after (`2.4.54`, 400 req/phase, conc 4): `disabled_mode` 1.234 → **1.026 ms** (-16.86%), `naab_gate_core` 1.830 → **1.424 ms** (-22.19%), `naab_gate_core_monitor` 1.608 → **1.479 ms** (-8.02%), `core+bots` 2.055 → **1.688 ms** (-17.86%), `core_attacks` 1.213 → **0.775 ms** (-36.11%, +77.64% conc RPS)
+- Apache `disabled_mode` root-cause benchmark (`2.4.54`, 1200 req × 3 runs, conc 8): `baseline_no_htaccess` 0.831 ms, `empty_htaccess` 0.852 ms (+0.021 ms), `disabled_header_only` 0.978 ms (+0.147 ms), `disabled_mode_full_core` 1.294 ms (+0.463 ms — 68% is Apache re-parsing `.htaccess` per request), `naab_gate_core` 1.594 ms, `naab_gate_core_attacks` 1.023 ms.
+- Apache 30s controlled soak (final build, with JSON security log): 51380 req in 30.01 s (`1712.1 req/s`), 0 errors, 46200 benign (`0` blocked), 5180 malicious (`5110` blocked, `70` unblocked = 100% `MAL-059` only), `log_growth_bytes: 1403735` (5110 valid JSON lines), mean 2.33 ms, p50 2.22 ms, p95 3.218 ms, p99 3.823 ms
+- **Not executed locally (no Docker / WSL distro / Nginx binary installed):** `tests/integration/run_nginx_tests.py`, Nginx `bench.py`, PHP-under-Apache live integration (PHP 8.3.36 CLI present, not wired in static harness), and remote Linux CI / CodeQL runs (branch not pushed).
+- WordPress staging (prior baseline): WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed FP; WooCommerce 11.4.1 PASS in staging.
 
 ## Completed milestones
 
@@ -64,7 +73,9 @@ _Last updated: 2026-12-20 (final-audit + public-release session). Verify hashes/
 - [x] `qa/remove-hybrid-spelling`: eliminate the intermediate mixed-case marker spelling everywhere — installer grammar accepts only `NAAB GATE` (other spellings refused fail-closed as near-match candidates), docs/records scrubbed, release asset rebuilt — merged via PR #17 (`f1ac92f`).
 - [x] `fix/deep-audit-review`: deep audit fixes — `NG-006` (`%27` optional-quote bug + `%3D`), `NG-018` (`.env.example.*` boundary + multi-suffix), `NG-021` (ReDoS elimination), `NG-003`/`NG-027`/`NG-103` (leading `union` boundary + `+` after `<script`), `NG-007`/`NG-008`/`NG-013`/`NG-016`/`NG-023` narrow encoding/variant completeness, `rules/nginx/hardening.conf` (`~` backup parity); `build.py`/`install.py`/`package_release.py`/`check_links.py` hardening; harness cleanup/strict reload/hardening header assertions; EN/FA doc parity (Hangul typo in `docs/fa/hardening.md`, wrong-language link in `docs/fa/installation.md`, stale perf/Nginx/WP/ADR/AGENTS.md updates) — merged via PR #18 (`1fbcca1`), CI `50669304279` + CodeQL `50669303811` green (37/37 unit, 286/286 Apache, 267/267 Nginx).
 - [x] `fix/final-round-audit`: final-round adversarial audit — `NG-009`/`NG-027` encoded `=` (`%3d`) and `%20` whitespace in event-handler attributes, atomic `_write()` in `scripts/install.py` (mode-preserving, `0644` for new files, symlink-safe), ASCII English digits in all Persian docs, aligned current-facing test-count references — merged via PR #19 (`ea80694`), CI `50678909399` + CodeQL `50678908864` green (38/38 unit, 288/288 Apache, 269/269 Nginx); `v1.0.0` tag and Release rebuilt at `ea80694` and download-verified.
-- [x] `fix/ng027-case-and-final-hardening`: critical Apache/Nginx parity fix — added missing `[NC]` flag to `NG-027` `rule_pattern` `RewriteRule` (fixed uppercase/mixed-case bypass on Apache); synced `%09/%0a/%0b/%0c/%0d` in `NG-027`; `NG-013` leading `.env` boundary (fixed `my.env` / `foo.env.local` false positives); `NG-002` `%255c`; `NG-004`/`005`/`011` encoded whitespace; `NG-010` `%24_`; `NG-022` `wp-config.php~`; `install.py` `.htaccess.*.tmp` prefix. Verified locally: 39/39 unit, 309/309 Apache 2.4.54, 84/84 links, reproducible zip verify PASS.
+- [x] `fix/ng027-case-and-final-hardening`: critical Apache/Nginx parity fix — added missing `[NC]` flag to `NG-027` `rule_pattern` `RewriteRule` (fixed uppercase/mixed-case bypass on Apache); synced `%09/%0a/%0b/%0c/%0d` in `NG-027`; `NG-013` leading `.env` boundary (fixed `my.env` / `foo.env.local` false positives); `NG-002` `%255c`; `NG-004`/`005`/`011` encoded whitespace; `NG-010` `%24_`; `NG-022` `wp-config.php~`; `install.py` `.htaccess.*.tmp` prefix — merged via PR #20 (`9057be7`), `v1.0.0` re-tagged at `9057be7`, CI `50745004015` + CodeQL `50744725320` green (39/39 unit, 309/309 Apache, 290/290 Nginx).
+- [x] `CHANGELOG.md` alignment PR #21 (`1b2bdea`): empty `[Unreleased]`, `[1.0.0]`, `[0.1.0-rc.2]`.
+- [x] `feature/v1.1-comprehensive-improvements` (local, **not pushed**): execution modes (`blocking`/`monitor`/`disabled`), structured JSON security logging configs, user-managed Nginx exclusions (`config/nginx/exclusions.json`, `scripts/nginx_exclusions.py`), automated safe Nginx installer (`scripts/install_nginx.py`), independent malicious/benign corpora (60+60), deterministic fuzzing, regex safety checks, rule quality evaluator (`scripts/evaluate_rules.py`), metadata validator (`scripts/validate_metadata.py`), `MANIFEST.json` packaging provenance, `compare_benchmarks.py`, `soak_test.py`, CI/release/soak workflows, and EN/FA docs + ADR.
 
 ## Blocked milestones
 
@@ -73,8 +84,10 @@ _Last updated: 2026-12-20 (final-audit + public-release session). Verify hashes/
 
 ## Next highest-priority task
 
-After 1.0.0 publishes: deep block-content browser composition, WP Super Cache settings-save
-transaction, UpdraftPlus backup completion, and Wordfence scan completion (see PROJECT-ROADMAP.md). 
+1. When authorized to push: open PR from `feature/v1.1-comprehensive-improvements` into `main` so Linux CI executes `run_nginx_tests.py` (new modes/exclusions/installer/logging checks), Linux Apache & Nginx benchmarks, and CodeQL.
+2. Evaluate safe short-circuit optimization for Apache `disabled_mode` (avoiding `[L]` so downstream WordPress rewrites still run) after measuring Linux CI benchmark deltas.
+3. Review the 2 documented FN gaps (`MAL-012` SQL comment obfuscation, `MAL-059` pipe command injection without file path) for narrow, low-FP candidate rules in a future milestone.
+4. Production-like FP soak, LiteSpeed/OpenLiteSpeed test environment, and remaining deep WordPress browser flows (see PROJECT-ROADMAP.md).
 
 ## Carried forward after 1.0.0 (not 1.0.0 gates)
 

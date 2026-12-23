@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
-"""Repeatable micro-benchmark: Apache baseline vs Apache + NaaB Gate core.
+"""Repeatable micro-benchmark for Apache 2.4 and Nginx + NaaB Gate.
 
-Methodology (recorded in the JSON output):
-  - Same throwaway Apache 2.4 instance, same machine, back-to-back phases.
-  - Corpus: the legitimate-request fixtures (core_allow) cycled round-robin;
-    these return 200/404 on the fixture site and never match a rule.
-  - Sequential phase + fixed-concurrency phase per configuration.
-  - Persistent (keep-alive) connections per worker, like real browser/API traffic.
-  - One warm-up batch (discarded) per configuration before measuring.
-Results are written to tests/performance/results.json. Numbers describe
-this machine/binary only; do not quote them as universal product claims.
+Measures:
+  - baseline (no firewall / disabled)
+  - blocking mode (core)
+  - monitor mode (core — detects without blocking)
+  - core + hardening
+  - core + bots
+  - blocking mode on attack-matching corpus (early-match path)
+
+Metrics: RPS, mean, P50, P95, P99 latency, and process CPU/RSS (Linux/POSIX via
+stdlib `resource` when available; None on unsupported platforms).
 
 Usage:
-  python tests/performance/bench.py [--binary PATH] [--requests N] [--concurrency C]
+  python tests/performance/bench.py [--engine apache|nginx] [--binary PATH]
+      [--requests 1200] [--concurrency 8] [--output results.json]
 """
 import argparse
 import http.client
 import json
 import pathlib
+import platform
 import shutil
 import statistics
 import sys
@@ -27,6 +30,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "integration"))
 from apache_harness import ApacheInstance, find_binary  # noqa: E402
+from run_nginx_tests import NginxInstance  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 
@@ -35,6 +39,19 @@ def expand(path):
     return (path.replace("{{LONG_QS_8200}}", "A" * 8200)
                 .replace("{{LONG_URI_8200}}", "A" * 8200)
                 .replace("{{LONG_QS_2000}}", "A" * 2000))
+
+
+def _proc_stats():
+    try:
+        import resource
+        r = resource.getrusage(resource.RUSAGE_SELF)
+        return {
+            "client_cpu_user_s": round(r.ru_utime, 3),
+            "client_cpu_sys_s": round(r.ru_stime, 3),
+            "client_max_rss_kb": r.ru_maxrss,
+        }
+    except Exception:
+        return None
 
 
 def one_request(port, case, conn=None):
@@ -96,21 +113,105 @@ def run_phase(port, corpus, n_requests, concurrency):
         t.join()
     elapsed = time.perf_counter() - start
     latencies.sort()
+    n = len(latencies)
     return {
         "requests": n_requests,
         "concurrency": concurrency,
         "errors": errors,
         "elapsed_s": round(elapsed, 3),
         "requests_per_s": round(n_requests / elapsed, 1) if elapsed else None,
-        "mean_ms": round(statistics.mean(latencies), 3) if latencies else None,
-        "p50_ms": round(latencies[len(latencies) // 2], 3) if latencies else None,
-        "p95_ms": round(latencies[max(0, int(len(latencies) * 0.95) - 1)], 3) if latencies else None,
-        "p99_ms": round(latencies[max(0, int(len(latencies) * 0.99) - 1)], 3) if latencies else None,
+        "mean_ms": round(statistics.mean(latencies), 3) if n else None,
+        "p50_ms": round(latencies[n // 2], 3) if n else None,
+        "p95_ms": round(latencies[max(0, int(n * 0.95) - 1)], 3) if n else None,
+        "p99_ms": round(latencies[max(0, int(n * 0.99) - 1)], 3) if n else None,
     }
+
+
+def _bench_apache(binary, workdir, corpus, attack_corpus, requests_n, concurrency):
+    dist = ROOT / "dist" / "apache"
+    core = (dist / ".htaccess").read_text(encoding="utf-8")
+    hardening = (dist / "hardening.htaccess.optional").read_text(encoding="utf-8")
+    bots = (dist / "bots.htaccess.optional").read_text(encoding="utf-8")
+    mon_hdr = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule .* - [E=NAAB_GATE_MODE:monitor]\n</IfModule>\n"
+    dis_hdr = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule .* - [E=NAAB_GATE_MODE:disabled]\n</IfModule>\n"
+
+    inst = ApacheInstance(binary, workdir).prepare()
+    phases = {}
+    sanity = None
+    try:
+        inst.start()
+        sanity = one_request(inst.port, {"method": "GET", "path": "/"})[1]
+        configs = [
+            ("baseline_no_firewall", "", corpus),
+            ("disabled_mode", dis_hdr + core, corpus),
+            ("naab_gate_core", core, corpus),
+            ("naab_gate_core_monitor", mon_hdr + core, corpus),
+            ("naab_gate_core_plus_hardening", core + "\n" + hardening, corpus),
+            ("naab_gate_core_plus_bots", core + "\n" + bots, corpus),
+            ("naab_gate_core_attacks", core, attack_corpus),
+        ]
+        for label, htaccess, use_corpus in configs:
+            inst.set_htaccess(htaccess)
+            run_phase(inst.port, use_corpus, 100, 4)
+            seq = run_phase(inst.port, use_corpus, requests_n, 1)
+            par = run_phase(inst.port, use_corpus, requests_n, concurrency)
+            phases[label] = {"sequential": seq, "concurrent": par}
+            print(f"[apache] {label}: seq {seq['requests_per_s']} req/s (mean {seq['mean_ms']} ms, p95 {seq['p95_ms']} ms) | "
+                  f"conc{concurrency} {par['requests_per_s']} req/s (p95 {par['p95_ms']} ms), errors={seq['errors']}/{par['errors']}")
+    finally:
+        inst.stop()
+    return sanity, phases
+
+
+def _bench_nginx(binary, workdir, corpus, attack_corpus, requests_n, concurrency):
+    dist = ROOT / "dist" / "nginx"
+    mode_blk = (dist / "naab-gate-mode.conf").read_text(encoding="utf-8")
+    mode_mon = 'map $host $naab_mode { default "monitor"; }\n'
+    mode_dis = 'map $host $naab_mode { default "disabled"; }\n'
+    maps = (dist / "naab-gate-maps.conf").read_text(encoding="utf-8")
+    excl = (dist / "naab-gate-exclusions-maps.conf").read_text(encoding="utf-8")
+    srv = (dist / "naab-gate-server.conf").read_text(encoding="utf-8")
+    bots_maps = (dist / "naab-gate-bots-maps.conf").read_text(encoding="utf-8")
+    bots_srv = (dist / "naab-gate-bots-server.conf").read_text(encoding="utf-8")
+    hardening = (dist / "naab-gate-hardening.conf").read_text(encoding="utf-8")
+    empty_srv = (
+        'set $naab_rule "";\nset $naab_severity "";\nset $naab_confidence "";\n'
+        'set $naab_category "";\nset $naab_effective_mode "";\n'
+        'set $naab_decision "";\nset $naab_log "";\n'
+    )
+
+    inst = NginxInstance(binary, workdir).prepare()
+    phases = {}
+    sanity = None
+    try:
+        inst.start()
+        sanity = one_request(inst.port, {"method": "GET", "path": "/"})[1]
+        configs = [
+            ("baseline_no_firewall", "# empty\n", empty_srv, mode_blk, "# empty\n", corpus),
+            ("disabled_mode", maps, srv, mode_dis, excl, corpus),
+            ("naab_gate_core", maps, srv, mode_blk, excl, corpus),
+            ("naab_gate_core_monitor", maps, srv, mode_mon, excl, corpus),
+            ("naab_gate_core_plus_hardening", maps, srv + "\n" + hardening, mode_blk, excl, corpus),
+            ("naab_gate_core_plus_bots", maps + "\n" + bots_maps, srv + "\n" + bots_srv, mode_blk, excl, corpus),
+            ("naab_gate_core_attacks", maps, srv, mode_blk, excl, attack_corpus),
+        ]
+        for label, m_txt, s_txt, mode_txt, e_txt, use_corpus in configs:
+            inst.set_includes(m_txt, s_txt, mode_txt, e_txt)
+            inst.reload()
+            run_phase(inst.port, use_corpus, 100, 4)
+            seq = run_phase(inst.port, use_corpus, requests_n, 1)
+            par = run_phase(inst.port, use_corpus, requests_n, concurrency)
+            phases[label] = {"sequential": seq, "concurrent": par}
+            print(f"[nginx] {label}: seq {seq['requests_per_s']} req/s (mean {seq['mean_ms']} ms, p95 {seq['p95_ms']} ms) | "
+                  f"conc{concurrency} {par['requests_per_s']} req/s (p95 {par['p95_ms']} ms), errors={seq['errors']}/{par['errors']}")
+    finally:
+        inst.stop()
+    return sanity, phases
 
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--engine", choices=("apache", "nginx"), default="apache")
     parser.add_argument("--binary", default=None)
     parser.add_argument("--requests", type=int, default=1200)
     parser.add_argument("--concurrency", type=int, default=8)
@@ -120,39 +221,39 @@ def main():
         print("--concurrency must be >= 1", file=sys.stderr)
         return 2
 
-    binary = find_binary(args.binary)
+    if args.engine == "apache":
+        binary = find_binary(args.binary)
+    else:
+        binary = args.binary or shutil.which("nginx")
     if not binary or not pathlib.Path(binary).exists():
-        print("No Apache binary found; pass --binary or install apache2/httpd.", file=sys.stderr)
+        print(f"No {args.engine} binary found; pass --binary or install {args.engine}.", file=sys.stderr)
         return 2
+
     fixtures = json.loads((ROOT / "tests" / "fixtures" / "requests.json").read_text(encoding="utf-8"))
     corpus = fixtures["core_allow"]
-    core = (ROOT / "dist" / "apache" / ".htaccess").read_text(encoding="utf-8")
-    hardening = (ROOT / "dist" / "apache" / "hardening.htaccess.optional").read_text(encoding="utf-8")
-    bots = (ROOT / "dist" / "apache" / "bots.htaccess.optional").read_text(encoding="utf-8")
+    attack_corpus = [c for c in fixtures["core_block"] if c["method"] == "GET"][:10]
 
-    workdir = pathlib.Path(tempfile.mkdtemp(prefix="naabgate-bench-"))
-    inst = ApacheInstance(binary, workdir).prepare()
-    import platform as _platform
-    results = {"binary": pathlib.Path(str(binary)).name,
-               "platform": _platform.platform(), "python": _platform.python_version(),
-               "requests_per_phase": args.requests,
-               "concurrency": args.concurrency, "corpus_cases": len(corpus), "phases": {}}
+    workdir = pathlib.Path(tempfile.mkdtemp(prefix=f"naabgate-bench-{args.engine}-"))
+    results = {
+        "engine": args.engine,
+        "binary": pathlib.Path(str(binary)).name,
+        "platform": platform.platform(),
+        "python": platform.python_version(),
+        "requests_per_phase": args.requests,
+        "concurrency": args.concurrency,
+        "corpus_cases": len(corpus),
+        "attack_corpus_cases": len(attack_corpus),
+        "phases": {},
+    }
     try:
-        inst.start()
-        version = one_request(inst.port, {"method": "GET", "path": "/"})
-        results["baseline_sanity_status"] = version[1]
-        for label, htaccess in [("baseline_no_firewall", ""), ("naab_gate_core", core),
-                                ("naab_gate_core_plus_hardening", core + "\n" + hardening),
-                                ("naab_gate_core_plus_bots", core + "\n" + bots)]:
-            inst.set_htaccess(htaccess)
-            run_phase(inst.port, corpus, 100, 4)  # warm-up, discarded
-            seq = run_phase(inst.port, corpus, args.requests, 1)
-            par = run_phase(inst.port, corpus, args.requests, args.concurrency)
-            results["phases"][label] = {"sequential": seq, "concurrent": par}
-            print(f"{label}: seq {seq['requests_per_s']} req/s (p95 {seq['p95_ms']} ms) | "
-                  f"conc{args.concurrency} {par['requests_per_s']} req/s (p95 {par['p95_ms']} ms), errors={seq['errors']}/{par['errors']}")
+        if args.engine == "apache":
+            sanity, phases = _bench_apache(binary, workdir, corpus, attack_corpus, args.requests, args.concurrency)
+        else:
+            sanity, phases = _bench_nginx(binary, workdir, corpus, attack_corpus, args.requests, args.concurrency)
+        results["baseline_sanity_status"] = sanity
+        results["phases"] = phases
+        results["resource_usage"] = _proc_stats()
     finally:
-        inst.stop()
         shutil.rmtree(workdir, ignore_errors=True)
 
     base = results["phases"]["baseline_no_firewall"]["concurrent"]
@@ -160,11 +261,13 @@ def main():
     if base["requests_per_s"] and gated["requests_per_s"]:
         results["concurrent_overhead_pct"] = round(
             100.0 * (base["requests_per_s"] - gated["requests_per_s"]) / base["requests_per_s"], 2)
-    results["note"] = ("Localhost loopback, throwaway Apache, static fixture site returning tiny bodies. "
-                       "Relative overhead on a real PHP application will be smaller; absolute numbers are "
-                       "machine-specific and must not be quoted as product-wide guarantees.")
+    results["note"] = (
+        "Localhost loopback, throwaway server, static fixture site returning tiny bodies. "
+        "Relative overhead on a real PHP application will be smaller; absolute numbers are "
+        "machine-specific and must not be quoted as product-wide guarantees."
+    )
     out = pathlib.Path(args.output)
-    out.write_text(json.dumps(results, indent=2), encoding="utf-8", newline="\n")
+    out.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {out}")
     print(f"concurrent overhead vs baseline: {results.get('concurrent_overhead_pct')}%")
     return 0

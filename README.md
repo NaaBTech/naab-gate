@@ -9,16 +9,24 @@ application runs — for Apache 2.4 (`.htaccess`) and Nginx (generated `map`+ser
 No database, no PHP runtime, no root access for the Apache edition. Built for personal and
 business websites, WordPress, PHP applications, shared hosting, and VPS/dedicated servers.
 
-**Status:** `1.0.0` stable — tag `v1.0.0` and the GitHub Release are published
-(see [CHANGELOG.md](CHANGELOG.md)). Latest verified `main` suite results (post-1.0.0
-audit fixes, see `[Unreleased]` in `CHANGELOG.md`):
-build consistency **PASS**; unit tests **39/39**; Apache integration **309/309** (Apache
-2.4.54 locally, 2.4.68 on Linux); Nginx integration **290/290**; Linux GitHub Actions
-**successful**. *(At the tagged `v1.0.0` commit `ea80694`: 38/38 unit, 288/288 Apache, 269/269 Nginx.)*
+**Latest published release:** `1.0.0` stable — tag `v1.0.0` pointing to commit
+`9057be7` (GitHub Actions CI `50745004015` green: build **PASS**, unit **39/39**,
+Apache integration **309/309**, Nginx integration **290/290**; release assets verified
+by download + SHA-256). See [CHANGELOG.md](CHANGELOG.md).
+
+**Current development branch (`[Unreleased]`):** adds execution modes (`blocking`,
+`monitor`, `disabled`), structured JSON security logging configs, user-managed Nginx
+exclusions (`config/nginx/exclusions.json`), automated safe Nginx installer
+(`scripts/install_nginx.py`), independent attack/benign corpora, deterministic fuzzing,
+regex safety checks, rule quality evaluator (`scripts/evaluate_rules.py`), metadata
+consistency checker (`scripts/validate_metadata.py`), expanded compatibility/release
+documentation, and optional ModSecurity/CRS integration guidance (not bundled).
+
 WordPress 7.2 / WooCommerce 11.4.1 staging validation is complete (see
 [docs/en/wordpress.md](docs/en/wordpress.md)) — distinct from the still-outstanding
 long-duration production-like false-positive soak. LiteSpeed/OpenLiteSpeed remain
-**unverified** and are not claimed as supported (see [CHANGELOG.md](CHANGELOG.md)).
+**unverified** and are not claimed as supported (see
+[docs/en/compatibility.md](docs/en/compatibility.md)).
 
 ## Quick start
 
@@ -66,7 +74,10 @@ percent; reproduced by `python tests/performance/bench.py`.
 | Simple guide (start here) | [docs/en/simple-guide.md](docs/en/simple-guide.md) | [docs/fa/simple-guide.md](docs/fa/simple-guide.md) |
 | Installation | [docs/en/installation.md](docs/en/installation.md) | [docs/fa/installation.md](docs/fa/installation.md) |
 | Configuration & exclusions | [docs/en/configuration.md](docs/en/configuration.md) | [docs/fa/configuration.md](docs/fa/configuration.md) |
+| Modes & JSON logging | [docs/en/modes-and-logging.md](docs/en/modes-and-logging.md) | [docs/fa/modes-and-logging.md](docs/fa/modes-and-logging.md) |
 | Limitations | [docs/en/limitations.md](docs/en/limitations.md) | [docs/fa/limitations.md](docs/fa/limitations.md) |
+| Advanced protection (optional ModSecurity/CRS) | [docs/en/advanced-protection.md](docs/en/advanced-protection.md) | [docs/fa/advanced-protection.md](docs/fa/advanced-protection.md) |
+| Compatibility matrix | [docs/en/compatibility.md](docs/en/compatibility.md) | [docs/fa/compatibility.md](docs/fa/compatibility.md) |
 | Troubleshooting | [docs/en/troubleshooting.md](docs/en/troubleshooting.md) | [docs/fa/troubleshooting.md](docs/fa/troubleshooting.md) |
 | Rule reference | [docs/en/rule-reference.md](docs/en/rule-reference.md) | [docs/fa/rule-reference.md](docs/fa/rule-reference.md) |
 | Logging | [docs/en/logging.md](docs/en/logging.md) | [docs/fa/logging.md](docs/fa/logging.md) |
@@ -76,14 +87,20 @@ percent; reproduced by `python tests/performance/bench.py`.
 | Advanced (server config) | [docs/en/advanced.md](docs/en/advanced.md) | — |
 | Nginx edition | [docs/en/nginx.md](docs/en/nginx.md) | [docs/fa/nginx.md](docs/fa/nginx.md) |
 | Updating & removal | [docs/en/updating-and-removal.md](docs/en/updating-and-removal.md) | [docs/fa/updating-and-removal.md](docs/fa/updating-and-removal.md) |
-| Research & architecture | [docs/research/competitive-analysis.md](docs/research/competitive-analysis.md) · [ADR](docs/architecture/architecture-decision-record.md) | — |
+| Release process | [docs/en/release-process.md](docs/en/release-process.md) | — |
+| Research & architecture | [docs/research/competitive-analysis.md](docs/research/competitive-analysis.md) · [ADR](docs/architecture/architecture-decision-record.md) · [Modes/Logging/Exclusions ADR](docs/architecture/modes-logging-exclusions.md) | — |
 
 ## Development
 
 ```bash
 python scripts/build.py                 # validate registry + regenerate dist/
 python scripts/build.py --check         # CI gate: dist must match registry
+python scripts/nginx_exclusions.py --check
 python -m unittest discover -s tests/unit
+python tests/security/check_regex_safety.py --budget-ms 50
+python tests/fuzz/fuzz_rules.py --seed 42 --iterations 1000 --budget-ms 50
+python scripts/evaluate_rules.py --fail-on-fp --output-dir eval-reports
+python scripts/validate_metadata.py
 python tests/integration/run_apache_tests.py --binary /path/to/httpd   # real Apache required
 python tests/integration/run_nginx_tests.py --binary /path/to/nginx    # real Nginx required
 ```

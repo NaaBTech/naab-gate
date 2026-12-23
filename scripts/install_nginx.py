@@ -1,0 +1,772 @@
+#!/usr/bin/env python3
+"""Safe automated NaaB Gate installer for Nginx.
+
+Features:
+  - Configuration discovery (detects nginx binary and active nginx.conf via
+    `nginx -V` or common Linux paths; supports explicit --nginx-conf / --server-conf).
+  - Brace-, comment-, and quote-aware parser for locating http {} and server {}
+    closing boundaries without fragile regex rewriting.
+  - Dry-run by default: `install` / `remove` print the plan and touch nothing
+    unless --yes is passed.
+  - Read-only operations (`discover`, `status`, dry-run) require no root privileges.
+  - Copies generated files into --install-dir and inserts strictly marked include
+    blocks (# BEGIN NAAB GATE NGINX ... / # END NAAB GATE NGINX ...).
+  - Refuses UTF-8 BOM, mixed LF/CRLF/CR line endings, duplicate installations,
+    and malformed/orphan/nested NaaB Gate Nginx markers (fail closed).
+  - Timestamped backups + atomic writes (fsync + os.replace, mode-preserving,
+    0644 for new files, symlink-safe).
+  - Runs `nginx -t` after applying; automatically rolls back all modified and
+    newly created files if validation fails.
+  - Never reloads Nginx implicitly: pass --reload explicitly (only runs after
+    `nginx -t` succeeds).
+
+Usage:
+  python scripts/install_nginx.py discover [--binary PATH] [--nginx-conf PATH]
+  python scripts/install_nginx.py status   --nginx-conf PATH [--server-conf PATH]
+  python scripts/install_nginx.py install  --nginx-conf PATH [--server-conf PATH]
+                                           [--install-dir DIR] [--with-bots]
+                                           [--with-hardening] [--with-logging]
+                                           [--binary PATH] [--yes] [--reload]
+  python scripts/install_nginx.py remove   --nginx-conf PATH [--server-conf PATH]
+                                           [--install-dir DIR] [--binary PATH]
+                                           [--yes] [--reload]
+  python scripts/install_nginx.py verify   --nginx-conf PATH [--binary PATH]
+"""
+import argparse
+import datetime
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DIST_NGINX = ROOT / "dist" / "nginx"
+REGISTRY = ROOT / "rules" / "registry" / "rules.json"
+UTF8_BOM = b"\xef\xbb\xbf"
+
+CORE_HTTP_FILES = [
+    "naab-gate-mode.conf",
+    "naab-gate-maps.conf",
+    "naab-gate-exclusions-maps.conf",
+]
+CORE_SERVER_FILES = ["naab-gate-server.conf"]
+BOTS_HTTP_FILES = ["naab-gate-bots-maps.conf"]
+BOTS_SERVER_FILES = ["naab-gate-bots-server.conf"]
+HARDENING_SERVER_FILES = ["naab-gate-hardening.conf"]
+LOGGING_HTTP_FILES = ["naab-gate-logging.conf"]
+
+COMMON_NGINX_CONFS = [
+    "/etc/nginx/nginx.conf",
+    "/usr/local/etc/nginx/nginx.conf",
+    "/usr/local/nginx/conf/nginx.conf",
+]
+
+STRICT_MARKER_RE = re.compile(
+    r"^[ \t]*# (BEGIN|END) NAAB GATE NGINX(?: (?P<rest>\S.*))?$")
+_VERSION = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+BEGIN_RE = re.compile(rf"^(?P<version>{_VERSION}) \[(?P<slot>HTTP|SERVER)\]$")
+END_RE = re.compile(rf"^(?P<version>{_VERSION})$")
+
+
+class NginxInstallError(Exception):
+    pass
+
+
+def _version():
+    data = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    return data["registry_version"]
+
+
+def find_nginx_binary(explicit=None):
+    if explicit:
+        p = pathlib.Path(explicit)
+        return str(p) if p.exists() else None
+    found = shutil.which("nginx")
+    if found:
+        return found
+    for cand in ("/usr/sbin/nginx", "/usr/local/sbin/nginx", "/usr/local/nginx/sbin/nginx"):
+        if pathlib.Path(cand).exists():
+            return cand
+    return None
+
+
+def discover_nginx_conf(binary=None, explicit=None):
+    if explicit:
+        return pathlib.Path(explicit)
+    if binary:
+        try:
+            proc = subprocess.run([binary, "-V"], capture_output=True, text=True, timeout=10)
+            out = (proc.stderr or "") + (proc.stdout or "")
+            m = re.search(r"--conf-path=(\S+)", out)
+            if m and pathlib.Path(m.group(1)).exists():
+                return pathlib.Path(m.group(1))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for cand in COMMON_NGINX_CONFS:
+        if pathlib.Path(cand).exists():
+            return pathlib.Path(cand)
+    return None
+
+
+def _read(path):
+    path = pathlib.Path(path)
+    if not path.exists():
+        raise NginxInstallError(f"configuration file does not exist: {path}")
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise NginxInstallError(f"cannot read {path}: {exc}") from exc
+    if raw.startswith(UTF8_BOM):
+        raise NginxInstallError(
+            f"{path} starts with a UTF-8 BOM; remove the BOM (save as UTF-8 without BOM) and re-run.")
+    crlf_count = raw.count(b"\r\n")
+    if (crlf_count and raw.count(b"\n") != crlf_count) or b"\r" in raw.replace(b"\r\n", b""):
+        raise NginxInstallError(
+            f"{path} mixes line endings (LF/CRLF/CR); normalize to one line-ending style and re-run.")
+    eol = "\r\n" if crlf_count else "\n"
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise NginxInstallError(f"{path} is not valid UTF-8: {exc}") from exc
+    return text.replace("\r\n", "\n"), eol
+
+
+def _write_atomic(path, text_lf, eol):
+    path = pathlib.Path(path)
+    payload = text_lf.replace("\n", eol).encode("utf-8")
+    # Resolve symlinks so replacement stays atomic on the symlink target
+    # while preserving the symlink itself.
+    target = path.resolve() if path.is_symlink() else path
+    tmp_path = None
+    try:
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".naabgate-{target.name}.", suffix=".tmp", dir=str(target.parent))
+        tmp_path = pathlib.Path(tmp_name)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if target.exists():
+            shutil.copymode(target, tmp_path)
+        else:
+            os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, target)
+        tmp_path = None
+    except OSError as exc:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise NginxInstallError(f"cannot write {path}: {exc}") from exc
+
+
+def _backup(path):
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    dst = pathlib.Path(str(path) + f".naabgate-backup-{stamp}")
+    try:
+        shutil.copy2(path, dst)
+    except OSError as exc:
+        raise NginxInstallError(f"cannot create backup for {path}: {exc}") from exc
+    return dst
+
+
+def _is_marker_candidate(line):
+    stripped = line.lstrip(" \t")
+    if not stripped.startswith("#"):
+        return False
+    tokens = [t.upper() for t in re.findall(r"[A-Za-z]+", stripped[1:])]
+    return (len(tokens) >= 4
+            and tokens[0].startswith(("BEGIN", "END"))
+            and tokens[1].startswith("NAAB")
+            and tokens[2].startswith("GATE")
+            and tokens[3].startswith("NGINX"))
+
+
+def find_managed_blocks(text):
+    """Parse all '# BEGIN/END NAAB GATE NGINX ...' blocks strictly."""
+    blocks = []
+    seen_slots = set()
+    current = None  # (slot, version, start)
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        raw = line.rstrip("\r\n")
+        m = None
+        if _is_marker_candidate(raw):
+            m = STRICT_MARKER_RE.match(raw)
+            if not m:
+                raise NginxInstallError(
+                    f"malformed near-match marker line {raw.strip()!r}; refusing to modify")
+        line_end = offset + len(line)
+        if m:
+            action, rest = m.group(1), (m.group("rest") or "").strip()
+            if action == "BEGIN":
+                bm = BEGIN_RE.fullmatch(rest)
+                if not bm:
+                    raise NginxInstallError(
+                        f"unknown BEGIN marker line {raw.strip()!r}; refusing to modify")
+                slot, ver = bm.group("slot"), bm.group("version")
+                if current is not None:
+                    raise NginxInstallError(
+                        f"nested BEGIN ({slot}) inside {current[0]} block; refusing to modify")
+                if slot in seen_slots:
+                    raise NginxInstallError(
+                        f"duplicate {slot} managed block; refusing to modify")
+                seen_slots.add(slot)
+                current = (slot, ver, offset)
+            else:
+                if current is None:
+                    raise NginxInstallError(
+                        f"orphan END marker line {raw.strip()!r}; refusing to modify")
+                em = END_RE.fullmatch(rest)
+                if not em or em.group("version") != current[1]:
+                    raise NginxInstallError(
+                        f"mismatched END marker line {raw.strip()!r} "
+                        f"(expected {current[1]}); refusing to modify")
+                blocks.append({
+                    "slot": current[0],
+                    "version": current[1],
+                    "start": current[2],
+                    "end": line_end,
+                })
+                current = None
+        offset = line_end
+    if current is not None:
+        raise NginxInstallError(
+            f"unterminated {current[0]} managed block at end of file; refusing to modify")
+    return blocks
+
+
+def find_top_level_blocks(text, directive_name):
+    """Return list of (open_brace_idx, close_brace_idx, indent) for Nginx blocks.
+
+    Skips # comments and single/double-quoted strings (respecting backslash
+    escapes) so braces inside comments/regexes never corrupt block matching.
+    """
+    results = []
+    n = len(text)
+    i = 0
+    depth = 0
+    in_single = False
+    in_double = False
+    token_buf = []
+    stack = []  # (name, open_idx, line_indent)
+    line_start = 0
+
+    while i < n:
+        ch = text[i]
+        if ch == "\n":
+            line_start = i + 1
+            if not in_single and not in_double:
+                token_buf.clear()
+            i += 1
+            continue
+        if in_single:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == "'":
+                in_single = False
+            i += 1
+            continue
+        if in_double:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                in_double = False
+            i += 1
+            continue
+        if ch == "#":
+            nl = text.find("\n", i)
+            i = n if nl == -1 else nl
+            continue
+        if ch == "'":
+            in_single = True
+            i += 1
+            continue
+        if ch == '"':
+            in_double = True
+            i += 1
+            continue
+        if ch == "{":
+            header = "".join(token_buf).strip()
+            first_word = header.split()[0] if header.split() else ""
+            raw_line = text[line_start:i]
+            indent = raw_line[:len(raw_line) - len(raw_line.lstrip(" \t"))]
+            stack.append((first_word, i, indent, depth))
+            token_buf.clear()
+            depth += 1
+            i += 1
+            continue
+        if ch == "}":
+            depth -= 1
+            if stack:
+                name, open_idx, indent, open_depth = stack.pop()
+                if name == directive_name:
+                    results.append((open_idx, i, indent, open_depth))
+            token_buf.clear()
+            i += 1
+            continue
+        if ch == ";":
+            token_buf.clear()
+            i += 1
+            continue
+        token_buf.append(ch)
+        i += 1
+    return results
+
+
+def _detect_duplicates(text):
+    hits = []
+    needles = (
+        "naab-gate-maps.conf",
+        "naab-gate-server.conf",
+        "naab-gate-mode.conf",
+        "naab-gate-exclusions-maps.conf",
+    )
+    for raw_line in text.splitlines():
+        line = raw_line.lstrip(" \t")
+        if not line or line.startswith("#"):
+            continue
+        if not re.match(r"^include\s+", line):
+            continue
+        for needle in needles:
+            if needle in line and needle not in hits:
+                hits.append(needle)
+    return hits
+
+
+def _validate_log_path(log_path):
+    if not isinstance(log_path, str) or not log_path.strip():
+        raise NginxInstallError("log_path must be a non-empty string")
+    if any(ch in log_path for ch in "\r\n\t \"';#$"):
+        raise NginxInstallError(
+            f"invalid log_path {log_path!r} (contains whitespace, quote, ';', '#', '$', or control char)")
+
+
+def _build_http_block(version, install_dir, with_bots, with_logging):
+    idir = pathlib.Path(install_dir).as_posix().rstrip("/")
+    lines = [f"# BEGIN NAAB GATE NGINX {version} [HTTP]"]
+    for name in CORE_HTTP_FILES:
+        lines.append(f"    include {idir}/{name};")
+    if with_bots:
+        for name in BOTS_HTTP_FILES:
+            lines.append(f"    include {idir}/{name};")
+    if with_logging:
+        for name in LOGGING_HTTP_FILES:
+            lines.append(f"    include {idir}/{name};")
+    lines.append(f"    # END NAAB GATE NGINX {version}")
+    return "\n".join(lines) + "\n"
+
+
+def _build_server_block(version, install_dir, with_bots, with_hardening, with_logging, log_path, indent="    "):
+    _validate_log_path(log_path)
+    idir = pathlib.Path(install_dir).as_posix().rstrip("/")
+    inner = indent + "    "
+    lines = [f"{inner}# BEGIN NAAB GATE NGINX {version} [SERVER]"]
+    if with_logging:
+        lines.append(f"{inner}access_log {log_path} naabgate_json if=$naab_log;")
+    for name in CORE_SERVER_FILES:
+        lines.append(f"{inner}include {idir}/{name};")
+    if with_hardening:
+        for name in HARDENING_SERVER_FILES:
+            lines.append(f"{inner}include {idir}/{name};")
+    if with_bots:
+        for name in BOTS_SERVER_FILES:
+            lines.append(f"{inner}include {idir}/{name};")
+    lines.append(f"{inner}# END NAAB GATE NGINX {version}")
+    return "\n".join(lines) + "\n"
+
+
+def _insert_after_brace(text, open_idx, snippet):
+    # Insert right after the opening '{' line so http{}-level log_format and
+    # map definitions are always parsed BEFORE any server{} block inside http{}.
+    after = open_idx + 1
+    if after < len(text) and text[after] == "\n":
+        return text[:after + 1] + snippet + text[after + 1:]
+    return text[:after] + "\n" + snippet + text[after:]
+
+
+def _insert_before_brace(text, close_idx, snippet):
+    # Ensure snippet starts at its own line right before the closing brace.
+    prefix = text[:close_idx]
+    suffix = text[close_idx:]
+    last_nl = prefix.rfind("\n")
+    line_before = prefix[last_nl + 1:] if last_nl >= 0 else prefix
+    if line_before.strip() == "":
+        before = prefix[:last_nl + 1] if last_nl >= 0 else ""
+        return before + snippet + line_before + suffix
+    return prefix + "\n" + snippet + suffix
+
+
+def _normalize_block_indent(block_text, indent):
+    out = []
+    for line in block_text.splitlines():
+        out.append(indent + line.lstrip(" \t"))
+    return "\n".join(out) + "\n"
+
+
+def _remove_slot(text, slot):
+    blocks = find_managed_blocks(text)
+    target = next((b for b in blocks if b["slot"] == slot), None)
+    if not target:
+        return text, False
+    start = target["start"]
+    end = target["end"]
+    return text[:start] + text[end:], True
+
+
+def _run_nginx_test(binary, nginx_conf):
+    try:
+        proc = subprocess.run(
+            [binary, "-t", "-c", str(nginx_conf)],
+            capture_output=True, text=True, timeout=30)
+        output = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        return proc.returncode == 0, output
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+
+
+def _run_nginx_reload(binary, nginx_conf):
+    try:
+        proc = subprocess.run(
+            [binary, "-s", "reload", "-c", str(nginx_conf)],
+            capture_output=True, text=True, timeout=30)
+        output = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+        return proc.returncode == 0, output
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, str(exc)
+
+
+def _selected_dist_files(with_bots, with_hardening, with_logging):
+    names = list(CORE_HTTP_FILES) + list(CORE_SERVER_FILES)
+    if with_bots:
+        names += BOTS_HTTP_FILES + BOTS_SERVER_FILES
+    if with_hardening:
+        names += HARDENING_SERVER_FILES
+    if with_logging:
+        names += LOGGING_HTTP_FILES
+    # Preserve order, deduplicate.
+    seen = set()
+    return [n for n in names if not (n in seen or seen.add(n))]
+
+
+def discover(binary=None, nginx_conf=None):
+    found_bin = find_nginx_binary(binary)
+    found_conf = discover_nginx_conf(found_bin, nginx_conf)
+    info = {
+        "binary": found_bin,
+        "nginx_conf": str(found_conf) if found_conf else None,
+        "http_blocks": 0,
+        "server_blocks": 0,
+        "managed_blocks": [],
+        "existing_includes": [],
+        "error": None,
+    }
+    if found_conf and found_conf.exists():
+        try:
+            text, _eol = _read(found_conf)
+            info["http_blocks"] = len(find_top_level_blocks(text, "http"))
+            info["server_blocks"] = len(find_top_level_blocks(text, "server"))
+            info["managed_blocks"] = [
+                {"slot": b["slot"], "version": b["version"]}
+                for b in find_managed_blocks(text)
+            ]
+            info["existing_includes"] = _detect_duplicates(text)
+        except NginxInstallError as exc:
+            info["error"] = str(exc)
+    return info
+
+
+def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gate",
+                  with_bots=False, with_hardening=False, with_logging=False,
+                  log_path="/var/log/nginx/naabgate-security.jsonl",
+                  binary=None, apply=False, reload_nginx=False):
+    if with_logging:
+        _validate_log_path(log_path)
+    nginx_conf = pathlib.Path(nginx_conf)
+    server_path = pathlib.Path(server_conf) if server_conf else nginx_conf
+    install_dir = pathlib.Path(install_dir)
+    version = _version()
+
+    dist_files = _selected_dist_files(with_bots, with_hardening, with_logging)
+    missing = [f for f in dist_files if not (DIST_NGINX / f).exists()]
+    if missing:
+        raise NginxInstallError(
+            f"missing generated Nginx file(s) in {DIST_NGINX}: {missing}. Run python scripts/build.py.")
+
+    http_text, http_eol = _read(nginx_conf)
+    http_managed = find_managed_blocks(http_text)
+    if any(b["slot"] == "HTTP" for b in http_managed):
+        raise NginxInstallError(
+            f"NaaB Gate HTTP block already installed in {nginx_conf}; refusing duplicate.")
+    if server_path == nginx_conf:
+        srv_text, srv_eol, srv_managed = http_text, http_eol, http_managed
+    else:
+        srv_text, srv_eol = _read(server_path)
+        srv_managed = find_managed_blocks(srv_text)
+    if any(b["slot"] == "SERVER" for b in srv_managed):
+        raise NginxInstallError(
+            f"NaaB Gate SERVER block already installed in {server_path}; refusing duplicate.")
+
+    dupes = _detect_duplicates(http_text) + (
+        [] if server_path == nginx_conf else _detect_duplicates(srv_text))
+    if dupes:
+        raise NginxInstallError(
+            f"existing unmanaged NaaB Gate include(s) found ({sorted(set(dupes))}); "
+            "remove manual includes before using install_nginx.py.")
+
+    http_blocks = find_top_level_blocks(http_text, "http")
+    if len(http_blocks) != 1:
+        raise NginxInstallError(
+            f"expected exactly 1 http {{}} block in {nginx_conf}, found {len(http_blocks)}; "
+            "use manual installation per docs/en/nginx.md.")
+    _h_open, h_close, h_indent, _h_depth = http_blocks[0]
+
+    srv_blocks = find_top_level_blocks(srv_text, "server")
+    if not srv_blocks:
+        raise NginxInstallError(
+            f"no server {{}} block found in {server_path}; pass --server-conf pointing at a server config file.")
+    _s_open, s_close, s_indent, _s_depth = srv_blocks[0]
+
+    http_snippet = _normalize_block_indent(
+        _build_http_block(version, install_dir, with_bots, with_logging), h_indent + "    ")
+    srv_snippet = _normalize_block_indent(
+        _build_server_block(version, install_dir, with_bots, with_hardening, with_logging, log_path),
+        s_indent + "    ")
+
+    if server_path == nginx_conf:
+        # Insert bottom-to-top so earlier offsets remain valid.
+        # s_close (inside server{}) is always after h_open (opening http{).
+        new_http_text = _insert_before_brace(http_text, s_close, srv_snippet)
+        new_http_text = _insert_after_brace(new_http_text, _h_open, http_snippet)
+        new_srv_text = new_http_text
+    else:
+        new_http_text = _insert_after_brace(http_text, _h_open, http_snippet)
+        new_srv_text = _insert_before_brace(srv_text, s_close, srv_snippet)
+
+    plan = [
+        f"{'APPLY' if apply else 'DRY RUN'}: install NaaB Gate {version} for Nginx",
+        f"  install dir: {install_dir} ({len(dist_files)} file(s): {', '.join(dist_files)})",
+        f"  http {{}} include target: {nginx_conf}",
+        f"  server {{}} include target: {server_path} (first server block of {len(srv_blocks)})",
+        f"  options: bots={with_bots} hardening={with_hardening} logging={with_logging}",
+        f"  reload after verify: {reload_nginx}",
+    ]
+    if not apply:
+        plan.append("  re-run with --yes to apply. Backups and automatic `nginx -t` rollback are enabled.")
+        return "\n".join(plan)
+
+    backups = {}
+    created_files = []
+    created_dir = not install_dir.exists()
+    found_bin = find_nginx_binary(binary)
+    try:
+        install_dir.mkdir(parents=True, exist_ok=True)
+        for name in dist_files:
+            dst = install_dir / name
+            if dst.exists():
+                backups[dst] = _backup(dst)
+            else:
+                created_files.append(dst)
+            _write_atomic(dst, (DIST_NGINX / name).read_text(encoding="utf-8").replace("\r\n", "\n"), "\n")
+
+        backups[nginx_conf] = _backup(nginx_conf)
+        if server_path != nginx_conf:
+            backups[server_path] = _backup(server_path)
+            _write_atomic(server_path, new_srv_text, srv_eol)
+        _write_atomic(nginx_conf, new_http_text, http_eol)
+
+        if found_bin:
+            ok, out = _run_nginx_test(found_bin, nginx_conf)
+            if not ok:
+                raise NginxInstallError(f"nginx -t failed; rolled back changes:\n{out}")
+            plan.append("  nginx -t: PASS")
+            if reload_nginx:
+                rok, rout = _run_nginx_reload(found_bin, nginx_conf)
+                if not rok:
+                    raise NginxInstallError(f"nginx -s reload failed:\n{rout}")
+                plan.append("  nginx -s reload: OK")
+        else:
+            plan.append("  WARNING: nginx binary not found; skipped `nginx -t` (verify manually before reload).")
+    except Exception:
+        # Automatic rollback of modified configs and newly created artifacts.
+        for orig, bkp in backups.items():
+            try:
+                shutil.copy2(bkp, orig)
+            except OSError:
+                pass
+        for path in created_files:
+            try:
+                if path.exists():
+                    path.unlink()
+            except OSError:
+                pass
+        if created_dir:
+            try:
+                install_dir.rmdir()
+            except OSError:
+                pass
+        raise
+
+    plan.append("  backups: " + ", ".join(str(b) for b in backups.values()))
+    return "\n".join(plan)
+
+
+def remove_nginx(nginx_conf, server_conf=None, binary=None, apply=False, reload_nginx=False):
+    nginx_conf = pathlib.Path(nginx_conf)
+    server_path = pathlib.Path(server_conf) if server_conf else nginx_conf
+
+    http_text, http_eol = _read(nginx_conf)
+    new_http, removed_http = _remove_slot(http_text, "HTTP")
+    if server_path == nginx_conf:
+        new_http, removed_srv = _remove_slot(new_http, "SERVER")
+        new_srv, srv_eol = new_http, http_eol
+    else:
+        srv_text, srv_eol = _read(server_path)
+        new_srv, removed_srv = _remove_slot(srv_text, "SERVER")
+
+    if not removed_http and not removed_srv:
+        raise NginxInstallError("no NaaB Gate managed Nginx blocks found; nothing to remove")
+
+    plan = [
+        f"{'APPLY' if apply else 'DRY RUN'}: remove NaaB Gate managed Nginx blocks",
+        f"  remove HTTP block from {nginx_conf}: {removed_http}",
+        f"  remove SERVER block from {server_path}: {removed_srv}",
+        "  (files under install dir are left untouched for safe rollback; remove manually once verified)",
+    ]
+    if not apply:
+        plan.append("  re-run with --yes to apply.")
+        return "\n".join(plan)
+
+    backups = {}
+    found_bin = find_nginx_binary(binary)
+    try:
+        if removed_http or (server_path == nginx_conf and removed_srv):
+            backups[nginx_conf] = _backup(nginx_conf)
+            _write_atomic(nginx_conf, new_http, http_eol)
+        if server_path != nginx_conf and removed_srv:
+            backups[server_path] = _backup(server_path)
+            _write_atomic(server_path, new_srv, srv_eol)
+        if found_bin:
+            ok, out = _run_nginx_test(found_bin, nginx_conf)
+            if not ok:
+                raise NginxInstallError(f"nginx -t failed after removal; rolled back:\n{out}")
+            plan.append("  nginx -t: PASS")
+            if reload_nginx:
+                rok, rout = _run_nginx_reload(found_bin, nginx_conf)
+                if not rok:
+                    raise NginxInstallError(f"nginx -s reload failed:\n{rout}")
+                plan.append("  nginx -s reload: OK")
+    except Exception:
+        for orig, bkp in backups.items():
+            try:
+                shutil.copy2(bkp, orig)
+            except OSError:
+                pass
+        raise
+    plan.append("  backups: " + ", ".join(str(b) for b in backups.values()))
+    return "\n".join(plan)
+
+
+def status_nginx(nginx_conf, server_conf=None):
+    nginx_conf = pathlib.Path(nginx_conf)
+    server_path = pathlib.Path(server_conf) if server_conf else nginx_conf
+    result = {"nginx_conf": str(nginx_conf), "server_conf": str(server_path),
+              "http_installed": False, "server_installed": False,
+              "version": None, "malformed": None}
+    try:
+        ht, _ = _read(nginx_conf)
+        hb = find_managed_blocks(ht)
+        for b in hb:
+            if b["slot"] == "HTTP":
+                result["http_installed"] = True
+                result["version"] = b["version"]
+            if server_path == nginx_conf and b["slot"] == "SERVER":
+                result["server_installed"] = True
+        if server_path != nginx_conf:
+            st, _ = _read(server_path)
+            for b in find_managed_blocks(st):
+                if b["slot"] == "SERVER":
+                    result["server_installed"] = True
+                    result["version"] = result["version"] or b["version"]
+    except NginxInstallError as exc:
+        result["malformed"] = str(exc)
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Safe NaaB Gate Nginx installer")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_disc = sub.add_parser("discover", help="read-only discovery of nginx binary and config")
+    p_disc.add_argument("--binary", default=None)
+    p_disc.add_argument("--nginx-conf", default=None)
+
+    p_stat = sub.add_parser("status", help="check installed NaaB Gate Nginx blocks")
+    p_stat.add_argument("--nginx-conf", required=True)
+    p_stat.add_argument("--server-conf", default=None)
+
+    p_inst = sub.add_parser("install", help="plan/apply NaaB Gate Nginx includes")
+    p_inst.add_argument("--nginx-conf", required=True)
+    p_inst.add_argument("--server-conf", default=None)
+    p_inst.add_argument("--install-dir", default="/etc/nginx/naab-gate")
+    p_inst.add_argument("--with-bots", action="store_true")
+    p_inst.add_argument("--with-hardening", action="store_true")
+    p_inst.add_argument("--with-logging", action="store_true")
+    p_inst.add_argument("--log-path", default="/var/log/nginx/naabgate-security.jsonl")
+    p_inst.add_argument("--binary", default=None)
+    p_inst.add_argument("--yes", action="store_true", help="apply changes (default: dry-run)")
+    p_inst.add_argument("--reload", action="store_true", help="reload nginx only after nginx -t passes")
+
+    p_rem = sub.add_parser("remove", help="remove NaaB Gate managed Nginx blocks")
+    p_rem.add_argument("--nginx-conf", required=True)
+    p_rem.add_argument("--server-conf", default=None)
+    p_rem.add_argument("--binary", default=None)
+    p_rem.add_argument("--yes", action="store_true", help="apply changes (default: dry-run)")
+    p_rem.add_argument("--reload", action="store_true")
+
+    p_ver = sub.add_parser("verify", help="run `nginx -t` against the target config")
+    p_ver.add_argument("--nginx-conf", required=True)
+    p_ver.add_argument("--binary", default=None)
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "discover":
+            print(json.dumps(discover(args.binary, args.nginx_conf), indent=2))
+            return 0
+        if args.command == "status":
+            st = status_nginx(args.nginx_conf, args.server_conf)
+            print(json.dumps(st, indent=2))
+            return 0 if not st["malformed"] else 1
+        if args.command == "install":
+            print(install_nginx(
+                args.nginx_conf, server_conf=args.server_conf,
+                install_dir=args.install_dir, with_bots=args.with_bots,
+                with_hardening=args.with_hardening, with_logging=args.with_logging,
+                log_path=args.log_path, binary=args.binary,
+                apply=args.yes, reload_nginx=args.reload))
+            return 0
+        if args.command == "remove":
+            print(remove_nginx(
+                args.nginx_conf, server_conf=args.server_conf,
+                binary=args.binary, apply=args.yes, reload_nginx=args.reload))
+            return 0
+        binary = find_nginx_binary(args.binary)
+        if not binary:
+            raise NginxInstallError("nginx binary not found; pass --binary")
+        ok, out = _run_nginx_test(binary, args.nginx_conf)
+        print(out)
+        return 0 if ok else 1
+    except NginxInstallError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,88 @@
+name: Scheduled soak validation
+
+# Runs a short controlled soak test against throwaway local Apache and Nginx
+# instances (synthetic benign + attack mix). Not a substitute for an authorized
+# long-duration production-like traffic soak.
+on:
+  schedule:
+    - cron: "41 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      duration_s:
+        description: "Soak duration per engine in seconds"
+        required: false
+        default: "30"
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: Controlled soak test (Apache & Nginx)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Apache httpd and Nginx
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2 nginx
+      - name: Run Apache controlled soak
+        run: |
+          python - <<'PY'
+          import pathlib, subprocess, sys, tempfile
+          sys.path.insert(0, "tests/integration")
+          from apache_harness import ApacheInstance
+          wd = pathlib.Path(tempfile.mkdtemp(prefix="naab-soak-ap-"))
+          inst = ApacheInstance("/usr/sbin/apache2", wd).prepare()
+          inst.set_htaccess(pathlib.Path("dist/apache/.htaccess").read_text(encoding="utf-8"))
+          try:
+              inst.start()
+              rc = subprocess.call([
+                  sys.executable, "tests/soak/soak_test.py",
+                  "--base-url", inst.base_url,
+                  "--duration-s", "${{ inputs.duration_s || '30' }}",
+                  "--concurrency", "4",
+                  "--output", "soak-apache.json",
+              ])
+              sys.exit(rc)
+          finally:
+              inst.stop()
+          PY
+      - name: Run Nginx controlled soak
+        run: |
+          python - <<'PY'
+          import pathlib, subprocess, sys, tempfile
+          sys.path.insert(0, "tests/integration")
+          from run_nginx_tests import NginxInstance
+          wd = pathlib.Path(tempfile.mkdtemp(prefix="naab-soak-ng-"))
+          inst = NginxInstance("/usr/sbin/nginx", wd).prepare()
+          d = pathlib.Path("dist/nginx")
+          inst.set_includes(
+              (d / "naab-gate-maps.conf").read_text(encoding="utf-8"),
+              (d / "naab-gate-server.conf").read_text(encoding="utf-8"),
+              (d / "naab-gate-mode.conf").read_text(encoding="utf-8"),
+              (d / "naab-gate-exclusions-maps.conf").read_text(encoding="utf-8"),
+          )
+          try:
+              inst.start()
+              rc = subprocess.call([
+                  sys.executable, "tests/soak/soak_test.py",
+                  "--base-url", f"http://127.0.0.1:{inst.port}",
+                  "--duration-s", "${{ inputs.duration_s || '30' }}",
+                  "--concurrency", "4",
+                  "--output", "soak-nginx.json",
+              ])
+              sys.exit(rc)
+          finally:
+              inst.stop()
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: soak-reports
+          path: |
+            soak-apache.json
+            soak-nginx.json
+          if-no-files-found: error

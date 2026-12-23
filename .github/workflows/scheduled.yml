@@ -19,6 +19,14 @@ jobs:
           python-version: "3.12"
       - name: Build check (dist must match registry)
         run: python scripts/build.py --check
+      - name: Nginx exclusions check
+        run: python scripts/nginx_exclusions.py --check
+      - name: Metadata consistency check
+        run: python scripts/validate_metadata.py
+      - name: Regex safety check
+        run: python tests/security/check_regex_safety.py --budget-ms 50
+      - name: Independent rule quality evaluation
+        run: python scripts/evaluate_rules.py --fail-on-fp --output-dir eval-reports
       - name: Unit tests
         run: python -m unittest discover -s tests/unit -v
       - name: Documentation links

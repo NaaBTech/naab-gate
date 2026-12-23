@@ -1,7 +1,9 @@
 # کارایی
 
-اعداد اندازه‌گیری‌شده‌اند و با `python tests/performance/bench.py` قابل بازتولیدند.
-جزئیات روش در `docs/en/performance.md`.
+اعداد اندازه‌گیری‌شده‌اند و با `python tests/performance/bench.py` (پشتیبانی از
+`--engine apache|nginx`، فازهای `disabled_mode`، `naab_gate_core_monitor` و
+`naab_gate_core_attacks` و مقایسهٔ دو اجرا با `scripts/compare_benchmarks.py`) قابل
+بازتولیدند. جزئیات روش در `docs/en/performance.md`.
 
 ## عکس فوری (Apache 2.4.72، لوپ‌بک، سایت ثابت آزمایشی — 1200 درخواست در هر فاز)
 

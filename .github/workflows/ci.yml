@@ -18,12 +18,27 @@ jobs:
           python-version: "3.12"
       - name: Build check (dist must match registry)
         run: python scripts/build.py --check
+      - name: Nginx exclusions check
+        run: python scripts/nginx_exclusions.py --check
       - name: Unit tests
         run: python -m unittest discover -s tests/unit -v
+      - name: Regex safety checks
+        run: python tests/security/check_regex_safety.py --budget-ms 50
+      - name: Deterministic fuzz tests
+        run: python tests/fuzz/fuzz_rules.py --seed 42 --iterations 500 --budget-ms 50
+      - name: Independent rule quality evaluation
+        run: python scripts/evaluate_rules.py --fail-on-fp --output-dir eval-reports
       - name: Documentation links
         run: python scripts/check_links.py
+      - name: Metadata consistency
+        run: python scripts/validate_metadata.py
       - name: Release packaging validation
         run: python scripts/package_release.py --verify --output-dir dist-release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rule-evaluation-reports
+          path: eval-reports/
+          if-no-files-found: error
 
   apache-integration:
     name: Apache 2.4 integration tests (Linux)
@@ -60,20 +75,24 @@ jobs:
   performance:
     name: Benchmark (informational artifact)
     runs-on: ubuntu-latest
-    needs: apache-integration
+    needs: [apache-integration, nginx-integration]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install Apache httpd
+      - name: Install Apache httpd and Nginx
         run: |
           sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2
-      - name: Run benchmark
-        run: python tests/performance/bench.py --binary /usr/sbin/apache2 --requests 800 --concurrency 8 --output bench-results.json
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2 nginx
+      - name: Run Apache benchmark
+        run: python tests/performance/bench.py --engine apache --binary /usr/sbin/apache2 --requests 600 --concurrency 8 --output bench-apache.json
+      - name: Run Nginx benchmark
+        run: python tests/performance/bench.py --engine nginx --binary /usr/sbin/nginx --requests 600 --concurrency 8 --output bench-nginx.json
       - uses: actions/upload-artifact@v7
         with:
           name: performance-results
-          path: bench-results.json
+          path: |
+            bench-apache.json
+            bench-nginx.json
           if-no-files-found: error

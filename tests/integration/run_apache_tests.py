@@ -197,13 +197,112 @@ def main():
         status, _, _ = request(inst.port, {"method": "GET", "path": "/other/?id=1%20UNION%20SELECT%201"})
         results.check("scoped exclusion: still blocks outside /search/", status == 403, f"got {status}")
 
-        # 4. Global emergency disable (E-flag capture).
+        # 4. Global emergency disable (E-flag capture) + execution modes (blocking/monitor/disabled/invalid).
         print("[disable] E-flag NAAB_GATE_DISABLE=1 + core")
         disable = ("<IfModule mod_rewrite.c>\nRewriteEngine On\n"
                    "RewriteRule .* - [E=NAAB_GATE_DISABLE:1]\n</IfModule>\n")
         inst.set_htaccess(disable + core)
         status, _, _ = request(inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
         results.check("disable: attack passes with global off-switch", status != 403, f"got {status}")
+
+        print("[modes] blocking (default), monitor (core+bots), disabled, invalid typo fail-safe")
+        log_conf = (DIST / "naab-gate-logging.conf").read_text(encoding="utf-8")
+        sec_log = workdir / "naabgate-security.jsonl"
+        orig_conf = inst.conf.read_text(encoding="utf-8")
+        # Separate Apache instance with server-level JSON logging for accurate log assertions.
+        log_wd = workdir / "log-test"
+        log_inst = ApacheInstance(binary, log_wd).prepare()
+        log_snippet = log_conf.replace("logs/naabgate-security.jsonl", str(sec_log).replace("\\", "/"))
+        log_inst.conf.write_text(log_inst.conf.read_text(encoding="utf-8") + "\n" + log_snippet + "\n", encoding="utf-8")
+        try:
+            log_inst.set_htaccess(core)
+            log_inst.start()
+            s_blk, _, _ = request(log_inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201&pwd=TOPSECRET"})
+            results.check("modes: default blocking returns 403", s_blk == 403, f"got {s_blk}")
+
+            mon_hdr = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule .* - [E=NAAB_GATE_MODE:monitor]\n</IfModule>\n"
+            log_inst.set_htaccess(mon_hdr + core + "\n" + bots)
+            s_mon, _, _ = request(log_inst.port, {
+                "method": "GET",
+                "path": "/?id=1%20UNION%20SELECT%201&token=SECRETTOK",
+                "headers": {
+                    "Cookie": "session=SECRETCOOKIE",
+                    "Authorization": "Bearer SECRETAUTH",
+                    "User-Agent": 'sqlmap/1.8"\\inj',
+                },
+            })
+            results.check("modes: monitor allows suspicious request (core+bots, no 403)",
+                          s_mon == 200, f"got {s_mon}")
+
+            dis_hdr = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule .* - [E=NAAB_GATE_MODE:disabled]\n</IfModule>\n"
+            wp_tail = "\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule ^wp-virtual-page$ index.html [L]\n</IfModule>\n"
+            log_inst.set_htaccess(dis_hdr + core + wp_tail)
+            s_dis, _, _ = request(log_inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
+            results.check("modes: disabled mode skips inspection", s_dis == 200, f"got {s_dis}")
+            s_dis_wp, _, _ = request(log_inst.port, {"method": "GET", "path": "/wp-virtual-page"})
+            results.check("modes: disabled [S=N] preserves downstream rewrite rule", s_dis_wp == 200, f"got {s_dis_wp}")
+
+            log_inst.set_htaccess(core + wp_tail)
+            s_blk_wp, _, _ = request(log_inst.port, {"method": "GET", "path": "/wp-virtual-page"})
+            results.check("modes: blocking preserves downstream rewrite rule on benign path", s_blk_wp == 200, f"got {s_blk_wp}")
+
+            # Verify REDIRECT_NAAB_GATE_* preservation across internal redirects (WordPress/Laravel front-controller).
+            redir_tail = "\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteCond %{REQUEST_FILENAME} !-f\nRewriteRule . index.html [L]\n</IfModule>\n"
+            s_excl = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteCond %{REQUEST_URI} ^/search/ [NC]\nRewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]\n</IfModule>\n"
+            log_inst.set_htaccess(s_excl + core + redir_tail)
+            s_re_ok, _, _ = request(log_inst.port, {"method": "GET", "path": "/search/?q=1%20UNION%20SELECT%201"})
+            s_re_no, _, _ = request(log_inst.port, {"method": "GET", "path": "/other/?q=1%20UNION%20SELECT%201"})
+            results.check("modes: scoped exclusion survives internal redirect (/search/ 200, /other/ 403)",
+                          s_re_ok == 200 and s_re_no == 403, f"ok={s_re_ok} no={s_re_no}")
+
+            s_mon = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteCond %{REQUEST_URI} ^/mon/ [NC]\nRewriteRule .* - [E=NAAB_GATE_MODE:monitor]\n</IfModule>\n"
+            log_inst.set_htaccess(s_mon + core + redir_tail)
+            s_rm_ok, _, _ = request(log_inst.port, {"method": "GET", "path": "/mon/?q=1%20UNION%20SELECT%201"})
+            s_rm_no, _, _ = request(log_inst.port, {"method": "GET", "path": "/other-mon/?q=1%20UNION%20SELECT%201"})
+            results.check("modes: scoped monitor survives internal redirect (/mon/ 200, /other-mon/ 403)",
+                          s_rm_ok == 200 and s_rm_no == 403, f"ok={s_rm_ok} no={s_rm_no}")
+
+            s_dis = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteCond %{REQUEST_URI} ^/dis/ [NC]\nRewriteRule .* - [E=NAAB_GATE_MODE:disabled]\n</IfModule>\n"
+            log_inst.set_htaccess(s_dis + core + redir_tail)
+            s_rd_ok, _, _ = request(log_inst.port, {"method": "GET", "path": "/dis/?q=1%20UNION%20SELECT%201"})
+            s_rd_no, _, _ = request(log_inst.port, {"method": "GET", "path": "/other-dis/?q=1%20UNION%20SELECT%201"})
+            results.check("modes: scoped disabled survives internal redirect (/dis/ 200, /other-dis/ 403)",
+                          s_rd_ok == 200 and s_rd_no == 403, f"ok={s_rd_ok} no={s_rd_no}")
+
+            typo_hdr = "<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule .* - [E=NAAB_GATE_MODE:bogus]\n</IfModule>\n"
+            log_inst.set_htaccess(typo_hdr + core)
+            s_typo, _, _ = request(log_inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
+            results.check("modes: invalid mode fails safe to blocking (403)", s_typo == 403, f"got {s_typo}")
+        finally:
+            log_inst.stop()
+        events = []
+        if sec_log.exists():
+            raw_log = sec_log.read_text(encoding="utf-8")
+            results.check("logging: no query-string secrets/cookies/auth leaked",
+                          all(s not in raw_log for s in ("TOPSECRET", "SECRETTOK", "SECRETCOOKIE", "SECRETAUTH")),
+                          "secret substring found in security log")
+            for ln in raw_log.splitlines():
+                if ln.strip():
+                    events.append(json.loads(ln))
+        results.check("logging: 7 JSON events emitted (blocking, monitor, redir-other, redir-mon, redir-mon-other, redir-dis-other, typo->blocking)",
+                      len(events) == 7, f"got {len(events)} events: {events}")
+        if len(events) == 7:
+            results.check("logging: blocking event decision=blocked rule=NG-003",
+                          events[0]["rule_id"] == "NG-003" and events[0]["decision"] == "blocked"
+                          and events[0]["mode"] == "blocking" and events[0]["severity"] == "high",
+                          str(events[0]))
+            results.check("logging: monitor event decision=would_block first-match-wins NG-003",
+                          events[1]["rule_id"] == "NG-003" and events[1]["decision"] == "would_block"
+                          and events[1]["mode"] == "monitor" and events[1]["status"] == 200,
+                          str(events[1]))
+            results.check("logging: scoped monitor internal-redirect event logged as would_block NG-003",
+                          events[3]["path"] == "/mon/" and events[3]["rule_id"] == "NG-003"
+                          and events[3]["decision"] == "would_block" and events[3]["mode"] == "monitor",
+                          str(events[3]))
+            results.check("logging: invalid mode logged as blocking/blocked",
+                          events[-1]["mode"] == "blocking" and events[-1]["decision"] == "blocked",
+                          str(events[-1]))
+        _ = orig_conf
 
         # 5. Optional bots module (must NOT be in core by itself).
         print("[bots] core alone must allow sqlmap UA; core+bots must block it")

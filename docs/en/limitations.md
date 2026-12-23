@@ -9,8 +9,12 @@ authoritative list of what it does **not** do. Product claims elsewhere must not
 - **Request bodies.** POST data, file uploads, JSON/XML payloads are invisible to
   `mod_rewrite` in `.htaccess` context. A SQLi/XSS payload in a POST body, a multipart
   upload, or a REST JSON body passes this layer untouched (verified by fixture: a POST body
-  containing `<script>` returns 200 by design). Body protection requires ModSecurity, a PHP
-  companion (roadmap), or the application itself.
+  containing `<script>` returns 200 by design). Body protection requires ModSecurity +
+  OWASP CRS (see optional, non-bundled integration guidance in
+  [advanced-protection.md](advanced-protection.md)), a PHP companion, or the application itself.
+  For the exact field-by-field inspection matrix (URI, query string, method, headers,
+  cookies, POST body, JSON, XML, multipart, uploads), see
+  [advanced-protection.md](advanced-protection.md).
 - **Anything the application decodes twice.** Signatures match the URL as Apache presents it.
   Novel encodings, case tricks beyond `[NC]`, or application-level re-decoding can evade a
   given pattern. Coverage is specific-pattern based, not semantic.
