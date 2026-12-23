@@ -391,6 +391,7 @@ def main():
             f"error_log {(inst_dir / 'err.log').as_posix()} warn;\n"
             "events { worker_connections 16; }\n"
             "http {\n"
+            f"    access_log {(inst_dir / 'access.log').as_posix()};\n"
             "    server {\n"
             f"        listen 127.0.0.1:{free_port()};\n"
             "        server_name _;\n"
