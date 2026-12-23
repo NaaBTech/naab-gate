@@ -37,6 +37,17 @@ First-match-wins is preserved in Monitor Mode: even when the optional bots modul
 
 `.htaccess` **cannot** define `LogFormat` or `CustomLog`. On shared hosting without server/VHost config access, NaaB Gate still evaluates modes and sets environment markers (`NAAB_GATE_RULE`, `NAAB_GATE_SEVERITY`, `NAAB_GATE_CONFIDENCE`, `NAAB_GATE_CATEGORY`, `NAAB_GATE_MODE`, `NAAB_GATE_DECISION`), but structured JSON log collection requires an administrator to include `dist/apache/naab-gate-logging.conf` in the `<VirtualHost>` or main Apache config.
 
+### Apache `Action`/CGI internal-redirect logging caveat
+
+When Apache routes PHP via `mod_actions` / `Action` CGI (e.g. `php-cgi.exe`), `ap_internal_redirect()` renames `NAAB_GATE_*` environment variables on the final request struct to `REDIRECT_NAAB_GATE_*`. Verified on Apache `2.4.54` + PHP `8.3.36`:
+
+- `mod_log_config`'s `env=NAAB_GATE_RULE` condition still fires (it evaluates the initial request struct), whereas `env=REDIRECT_NAAB_GATE_RULE` does **not** fire.
+- `%{NAAB_GATE_RULE}e` reads the final request struct, so HTTP `200` `monitor` hits under `Action`/CGI log `"-"` while every `%{REDIRECT_NAAB_GATE_*}e` field retains the exact value.
+- On blocking (`HTTP 403`) hits, execution stops before `Action` runs, so `%{NAAB_GATE_*}e` is populated normally.
+- On single-redirect static front-controller rewrites (`index.html`), `%{NAAB_GATE_*}e` is populated normally.
+
+**Workaround (no spoofing, no extra rewrite cost, zero schema break for default users):** `dist/apache/naab-gate-logging.conf` keeps the default `naabgate_json` format unchanged and provides a commented opt-in `naabgate_json_cgi` format (still gated by `env=NAAB_GATE_RULE`) emitting both primary and `redirect_*` fields for log-shipper coalescing (`field != "-" ? field : redirect_field`).
+
 ## Nginx configuration
 
 Include `dist/nginx/naab-gate-mode.conf` in `http {}` (defaults to `"blocking"`), or replace it with your own `map $host $naab_mode` file to override globally or per virtual host:

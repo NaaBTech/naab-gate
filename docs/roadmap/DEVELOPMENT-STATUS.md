@@ -16,19 +16,19 @@ _Last updated: 2026-12-22 (comprehensive v1.1 improvements on local branch `feat
 
 - Build consistency: PASS (`python scripts/build.py --check`, 32 rules: 29 core, 3 bots, 0 Nginx exclusions)
 - Nginx exclusions check: PASS (`python scripts/nginx_exclusions.py --check`; subpath boundary fix `(?:/.*|$)` verified)
-- Unit tests: **58 passed, 1 skipped** (`59` total, 1.116 s; symlink test skipped due to Windows privilege)
-- Regex safety: PASS (`check_regex_safety.py --budget-ms 50`; worst `NG-006` 13.34 ms / 50 ms)
-- Fuzz testing: PASS (`fuzz_rules.py --seed 42 --iterations 1000 --budget-ms 50`; 165 hits, worst `NG-027` 12.982 ms / 50 ms)
+- Unit tests: **58 passed, 2 skipped** (`60` total, 1.142 s; symlink + POSIX non-root readonly dir tests skipped on Windows, ready for Linux CI)
+- Regex safety: PASS (`check_regex_safety.py --budget-ms 50`; worst `NG-006` 20.95 ms / 50 ms)
+- Fuzz testing: PASS (`fuzz_rules.py --seed 42 --iterations 1000 --budget-ms 50`; 165 hits, worst `NG-027` 12.524 ms / 50 ms)
 - Independent rule evaluation: PASS (`evaluate_rules.py --fail-on-fp`; **`TP=59 TN=60 FP=0 FN=1 precision=1.0 recall=0.9833 fpr=0.0`**; `MAL-012` fixed by `NG-003`; documented FN gap: `MAL-059`)
 - Documentation links: PASS (`python scripts/check_links.py`; 114 relative links, 0 broken)
 - Metadata consistency: PASS (`python scripts/validate_metadata.py`; `registry_version=1.0.0`)
-- Release package verify: PASS (`python scripts/package_release.py --verify`; 123272 bytes, SHA-256 `5124c2161e466f12417dbfc5dda7c7caa584f19fc7b7390d0ea03bb6e436fcd8`, extraction + round-trip PASS)
+- Release package verify: PASS (`python scripts/package_release.py --verify`; 126564 bytes, SHA-256 `4c76ca2c5ca96140f20e1392ab5fa17d74fe1ec19ed8c57c1737d2892e898cc1`, extraction + round-trip PASS)
 - Workflow YAML parse: PASS (all 4 files: `ci.yml`, `release-validate.yml`, `scheduled.yml`, `soak-scheduled.yml`)
 - Apache integration: **325/325 PASS** — Apache 2.4.54 (Win64, local; includes `[modes]`, `[S=N]` downstream rewrite preservation, `REDIRECT_NAAB_GATE_*` scoped exclusion/monitor/disabled across `index.html` internal redirects, JSON logging redaction/escaping)
-- Apache 2.4.54 + PHP 8.3.36 (CGI, front-controller): **11/11 functional checks PASS** (blocking, `MAL-012`, POST JSON body passthrough, monitor, disabled `[S=N]`, scoped exclusion `/search/` vs `/other/`, scoped monitor, scoped disabled, invalid mode fail-safe; 8 JSON events emitted incl. `Action`/CGI caveat where `%{NAAB_GATE_RULE}e` logs `"-"` on 200 `monitor` events after the CGI internal redirect).
+- Apache 2.4.54 + PHP 8.3.36 (CGI, front-controller + `naabgate_json_cgi`): **15/15 PASS** (blocking, `MAL-012`, POST JSON body passthrough, monitor, disabled `[S=N]`, scoped exclusion `/search/` vs `/other/`, scoped monitor, scoped disabled, invalid mode fail-safe, zero secret leakage, 8 valid JSON events, exact `NG-003`/`would_block`/`monitor`/`high`/`sql-injection` coalescing via `redirect_*`).
 - Apache benchmark before/after (`2.4.54`, 400 req/phase, conc 4): `disabled_mode` 1.234 → **1.026 ms** (-16.86%), `naab_gate_core` 1.830 → **1.424 ms** (-22.19%), `naab_gate_core_monitor` 1.608 → **1.479 ms** (-8.02%), `core+bots` 2.055 → **1.688 ms** (-17.86%), `core_attacks` 1.213 → **0.775 ms** (-36.11%, +77.64% conc RPS)
 - Apache `disabled_mode` root-cause benchmark (`2.4.54`, 1200 req × 3 runs, conc 8): `baseline_no_htaccess` 0.831 ms, `empty_htaccess` 0.852 ms (+0.021 ms), `disabled_header_only` 0.978 ms (+0.147 ms), `disabled_mode_full_core` 1.294 ms (+0.463 ms — 68% is Apache re-parsing `.htaccess` per request), `naab_gate_core` 1.594 ms, `naab_gate_core_attacks` 1.023 ms.
-- Apache 20s controlled soak (with JSON security log): 44092 req in 20.001 s (`2204.5 req/s`), 0 errors, 39684 benign (`0` blocked), 4408 malicious (`4348` blocked, `60` unblocked = 100% `MAL-059` only), `log_growth_bytes: 1194113` (4348 valid JSON lines), p50 1.706 ms, p95 2.317 ms, p99 2.757 ms
+- Apache 30s controlled soak (final build, with JSON security log): 51380 req in 30.01 s (`1712.1 req/s`), 0 errors, 46200 benign (`0` blocked), 5180 malicious (`5110` blocked, `70` unblocked = 100% `MAL-059` only), `log_growth_bytes: 1403735` (5110 valid JSON lines), mean 2.33 ms, p50 2.22 ms, p95 3.218 ms, p99 3.823 ms
 - **Not executed locally (no Docker / WSL distro / Nginx binary installed):** `tests/integration/run_nginx_tests.py`, Nginx `bench.py`, PHP-under-Apache live integration (PHP 8.3.36 CLI present, not wired in static harness), and remote Linux CI / CodeQL runs (branch not pushed).
 - WordPress staging (prior baseline): WP 7.2 / PHP 8.3.36 — 56 recorded flows, 0 confirmed FP; WooCommerce 11.4.1 PASS in staging.
 

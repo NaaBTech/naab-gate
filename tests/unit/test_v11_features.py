@@ -7,6 +7,7 @@
   - Deterministic fuzzing & regex safety checks
 """
 import json
+import os
 import pathlib
 import stat
 import sys
@@ -299,6 +300,7 @@ class NginxInstallerTests(unittest.TestCase):
             td = pathlib.Path(td)
             real = td / "real.conf"
             real.write_text("old\n", encoding="utf-8")
+            os.chmod(real, 0o640)
             link = td / "link.conf"
             try:
                 link.symlink_to(real)
@@ -307,6 +309,25 @@ class NginxInstallerTests(unittest.TestCase):
             ng_inst._write_atomic(link, "new\n", "\n")
             self.assertTrue(link.is_symlink())
             self.assertEqual(real.read_text(encoding="utf-8"), "new\n")
+            if sys.platform != "win32":
+                self.assertEqual(stat.S_IMODE(real.stat().st_mode), 0o640)
+
+    def test_posix_readonly_dir_refuses_cleanly(self):
+        if sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0):
+            self.skipTest("POSIX non-root permission test only")
+        with tempfile.TemporaryDirectory() as td:
+            td = pathlib.Path(td)
+            ro_dir = td / "ro"
+            ro_dir.mkdir()
+            conf = ro_dir / "nginx.conf"
+            conf.write_text(self.SAMPLE_CONF, encoding="utf-8")
+            os.chmod(ro_dir, 0o555)
+            try:
+                with self.assertRaises(ng_inst.NginxInstallError):
+                    ng_inst.install_nginx(conf, install_dir=td / "out", apply=True)
+                self.assertEqual(conf.read_text(encoding="utf-8"), self.SAMPLE_CONF)
+            finally:
+                os.chmod(ro_dir, 0o755)
 
     def test_apache_skip_short_circuit_math(self):
         htaccess = (ROOT / "dist" / "apache" / ".htaccess").read_text(encoding="utf-8")

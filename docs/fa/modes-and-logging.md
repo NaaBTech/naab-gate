@@ -24,6 +24,8 @@ NaaB Gate از 3 حالت اجرای یکسان در **Apache 2.4** و **Nginx**
 ```
 
 > **محدودیت آپاچی در `.htaccess`:** در `.htaccess` نمی‌توان `LogFormat` یا `CustomLog` تعریف کرد. روی هاست اشتراکی نشان‌گرهای محیطی (`NAAB_GATE_RULE`, `NAAB_GATE_SEVERITY`, `NAAB_GATE_CONFIDENCE`, `NAAB_GATE_CATEGORY`, `NAAB_GATE_MODE`, `NAAB_GATE_DECISION`) همچنان ست می‌شوند، اما جمع‌آوری لاگ JSON نیازمند دسترسی مدیر سرور برای افزودن `dist/apache/naab-gate-logging.conf` در `<VirtualHost>` یا پیکربندی اصلی سرور است.
+>
+> **نکتهٔ `Action`/CGI:** وقتی Apache PHP را با `mod_actions`/CGI اجرا می‌کند، درخواست‌های `200` در حالت `monitor` ممکن است در `%{NAAB_GATE_RULE}e` مقدار `"-"` ثبت کنند و مقدار واقعی در `REDIRECT_NAAB_GATE_*` باقی بماند (در حالی که شرط `env=NAAB_GATE_RULE` همچنان عمل می‌کند). برای این محیط‌ها، قالب اختیاری و کامنت‌شدهٔ `naabgate_json_cgi` در `dist/apache/naab-gate-logging.conf` ارائه شده است.
 
 ## پیکربندی در Nginx
 

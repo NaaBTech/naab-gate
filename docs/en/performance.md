@@ -101,3 +101,14 @@ Breakdown of the +0.463 ms `disabled_mode_full_core` cost on Apache 2.4.54: +0.0
 mode-setting rule; and +0.316 ms (68%) is Apache re-parsing the full `.htaccess` file on
 every request even when `[S=N]` skips rule evaluation. Only removing the block or moving
 to server/VHost config eliminates per-request `.htaccess` parsing.
+
+### `.htaccess` vs server/VHost deployment model
+
+| Deployment | Per-request parsing | Works on shared hosting? | Current status |
+|---|---|---|---|
+| `.htaccess` (default) | Apache re-reads and parses `.htaccess` on every request (and on internal redirects) | Yes (no root required) | Default & verified |
+| Server / `<VirtualHost>` config | Parsed once at server start/reload (avoids `.htaccess` stat/parse overhead) | No (requires admin access) | Conceptual advantage; unbenchmarked in this repo |
+
+NaaB Gate keeps `.htaccess` as the default Apache deployment model for shared-hosting
+backward compatibility. Nginx `disabled`-mode overhead (including lazy `map` evaluation)
+remains **unverified** and must be measured on Linux CI.

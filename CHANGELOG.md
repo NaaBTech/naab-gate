@@ -84,9 +84,11 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
 - No POST-body, upload, JSON, or XML body inspection in core (`.htaccess` / Nginx map).
 - Apache structured JSON log collection requires server/VirtualHost `CustomLog` access;
-  on front-controller/CGI internal redirects, Apache renames env vars to
-  `REDIRECT_NAAB_GATE_*`, so HTTP 200 `monitor` events may log `"-"` for `%{NAAB_GATE_RULE}e`
-  unless `%{REDIRECT_NAAB_GATE_RULE}e` is also logged.
+  on `Action`/CGI internal redirects, Apache renames env vars to `REDIRECT_NAAB_GATE_*`
+  on the final request while `env=NAAB_GATE_RULE` still evaluates the initial request
+  (`env=REDIRECT_NAAB_GATE_RULE` does not fire). Use the commented opt-in
+  `naabgate_json_cgi` format in `dist/apache/naab-gate-logging.conf` and coalesce
+  `redirect_*` fields in your log shipper.
 - LiteSpeed Enterprise and OpenLiteSpeed remain **unverified**.
 - Production-like long-duration false-positive soak remains outstanding.
 - Independent evaluation (`TP=59 TN=60 FP=0 FN=1`, `recall=0.9833`, `precision=1.0`,
