@@ -187,32 +187,37 @@ class NginxInstallerTests(unittest.TestCase):
         self.assertEqual(self.SAMPLE_CONF[srv_blocks[0][1]], "}")
 
     def test_install_dry_run_apply_status_remove_roundtrip(self):
+        from unittest import mock
         with tempfile.TemporaryDirectory() as td:
             td = pathlib.Path(td)
             conf = td / "nginx.conf"
             conf.write_bytes(self.SAMPLE_CONF.encode("utf-8"))
             idir = td / "naab-gate"
 
-            plan = ng_inst.install_nginx(conf, install_dir=idir, apply=False)
-            self.assertIn("DRY RUN", plan)
-            self.assertEqual(conf.read_text(encoding="utf-8"), self.SAMPLE_CONF)
-            self.assertFalse(idir.exists())
+            with mock.patch.object(ng_inst, "find_nginx_binary", return_value=None):
+                plan = ng_inst.install_nginx(conf, install_dir=idir, apply=False)
+                self.assertIn("DRY RUN", plan)
+                self.assertEqual(conf.read_text(encoding="utf-8"), self.SAMPLE_CONF)
+                self.assertFalse(idir.exists())
 
-            ng_inst.install_nginx(
-                conf, install_dir=idir, with_bots=True, with_hardening=True,
-                with_logging=True, apply=True)
-            st = ng_inst.status_nginx(conf)
-            self.assertTrue(st["http_installed"])
-            self.assertTrue(st["server_installed"])
-            self.assertIsNone(st["malformed"])
+                ng_inst.install_nginx(
+                    conf, install_dir=idir, with_bots=True, with_hardening=True,
+                    with_logging=True, apply=True)
+                installed_text = conf.read_text(encoding="utf-8")
+                # HTTP include block (maps + log_format) must appear BEFORE server {}.
+                self.assertLess(installed_text.index("naab-gate-logging.conf"), installed_text.index("server {"))
+                st = ng_inst.status_nginx(conf)
+                self.assertTrue(st["http_installed"])
+                self.assertTrue(st["server_installed"])
+                self.assertIsNone(st["malformed"])
 
-            # Duplicate install must refuse.
-            with self.assertRaises(ng_inst.NginxInstallError):
-                ng_inst.install_nginx(conf, install_dir=idir, apply=True)
+                # Duplicate install must refuse.
+                with self.assertRaises(ng_inst.NginxInstallError):
+                    ng_inst.install_nginx(conf, install_dir=idir, apply=True)
 
-            # Remove restores exact original bytes.
-            ng_inst.remove_nginx(conf, apply=True)
-            self.assertEqual(conf.read_text(encoding="utf-8"), self.SAMPLE_CONF)
+                # Remove restores exact original bytes.
+                ng_inst.remove_nginx(conf, apply=True)
+                self.assertEqual(conf.read_text(encoding="utf-8"), self.SAMPLE_CONF)
 
     def test_bom_and_mixed_eol_and_malformed_markers_refused(self):
         with tempfile.TemporaryDirectory() as td:
@@ -287,11 +292,12 @@ class NginxInstallerTests(unittest.TestCase):
             self.assertEqual(srv_conf.read_text(encoding="utf-8"), orig_srv)
             self.assertFalse(idir.exists())
 
-            # Now succeed, verify status, then remove byte-exact.
-            ng_inst.install_nginx(http_conf, server_conf=srv_conf, install_dir=idir, apply=True)
-            st = ng_inst.status_nginx(http_conf, server_conf=srv_conf)
-            self.assertTrue(st["http_installed"] and st["server_installed"])
-            ng_inst.remove_nginx(http_conf, server_conf=srv_conf, apply=True)
+            # Now succeed (mock binary so unit test stays host-independent), verify status, then remove byte-exact.
+            with mock.patch.object(ng_inst, "find_nginx_binary", return_value=None):
+                ng_inst.install_nginx(http_conf, server_conf=srv_conf, install_dir=idir, apply=True)
+                st = ng_inst.status_nginx(http_conf, server_conf=srv_conf)
+                self.assertTrue(st["http_installed"] and st["server_installed"])
+                ng_inst.remove_nginx(http_conf, server_conf=srv_conf, apply=True)
             self.assertEqual(http_conf.read_text(encoding="utf-8"), orig_http)
             self.assertEqual(srv_conf.read_text(encoding="utf-8"), orig_srv)
 

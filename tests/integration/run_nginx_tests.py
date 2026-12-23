@@ -269,7 +269,7 @@ def main():
         inst.reload()
         s_mon, _, _ = request(inst.port, {
             "method": "GET",
-            "path": "/?id=1%20UNION%20SELECT%201&pwd=TOPSECRET",
+            "path": "/index.html?id=1%20UNION%20SELECT%201&pwd=TOPSECRET",
             "headers": {
                 "Cookie": "sid=SECRETCOOKIE",
                 "Authorization": "Bearer SECRETAUTH",
@@ -295,7 +295,7 @@ def main():
         inst.set_includes(core_maps, core_server,
                           'map $host $naab_mode { default "disabled"; }\n', empty_excl)
         inst.reload()
-        s_dis, _, _ = request(inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
+        s_dis, _, _ = request(inst.port, {"method": "GET", "path": "/index.html?id=1%20UNION%20SELECT%201"})
         results.check("modes: disabled skips inspection", s_dis == 200, f"got {s_dis}")
 
         inst.set_includes(core_maps, core_server,
@@ -328,9 +328,9 @@ def main():
         results.check("exclusions: NG-007 still blocks on /search/", s_ex_rule == 403, f"got {s_ex_rule}")
         s_ex_method, _, _ = request(inst.port, {"method": "POST", "path": "/search/?id=1%20UNION%20SELECT%201"})
         results.check("exclusions: NG-003 still blocks on POST /search/", s_ex_method == 403, f"got {s_ex_method}")
-        s_ex_host_ok, _, _ = request(inst.port, {"method": "GET", "path": "/docs/page?q=%3Cscript%3Ealert(1)", "headers": {"Host": "excluded.example"}})
+        s_ex_host_ok, _, _ = request(inst.port, {"method": "GET", "path": "/docs/page?q=<script>alert(1)", "headers": {"Host": "excluded.example"}})
         results.check("exclusions: NG-007 allowed on excluded.example /docs/", s_ex_host_ok != 403 and s_ex_host_ok < 500, f"got {s_ex_host_ok}")
-        s_ex_host_no, _, _ = request(inst.port, {"method": "GET", "path": "/docs/page?q=%3Cscript%3Ealert(1)", "headers": {"Host": "other.example"}})
+        s_ex_host_no, _, _ = request(inst.port, {"method": "GET", "path": "/docs/page?q=<script>alert(1)", "headers": {"Host": "other.example"}})
         results.check("exclusions: NG-007 still blocks on other.example /docs/", s_ex_host_no == 403, f"got {s_ex_host_no}")
 
         print("[registry] negatives full-current, positives isolated per rule")

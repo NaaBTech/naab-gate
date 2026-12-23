@@ -383,6 +383,15 @@ def _build_server_block(version, install_dir, with_bots, with_hardening, with_lo
     return "\n".join(lines) + "\n"
 
 
+def _insert_after_brace(text, open_idx, snippet):
+    # Insert right after the opening '{' line so http{}-level log_format and
+    # map definitions are always parsed BEFORE any server{} block inside http{}.
+    after = open_idx + 1
+    if after < len(text) and text[after] == "\n":
+        return text[:after + 1] + snippet + text[after + 1:]
+    return text[:after] + "\n" + snippet + text[after:]
+
+
 def _insert_before_brace(text, close_idx, snippet):
     # Ensure snippet starts at its own line right before the closing brace.
     prefix = text[:close_idx]
@@ -533,13 +542,12 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
 
     if server_path == nginx_conf:
         # Insert bottom-to-top so earlier offsets remain valid.
-        edits = sorted([(s_close, srv_snippet), (h_close, http_snippet)], key=lambda x: x[0], reverse=True)
-        new_http_text = http_text
-        for idx, snip in edits:
-            new_http_text = _insert_before_brace(new_http_text, idx, snip)
+        # s_close (inside server{}) is always after h_open (opening http{).
+        new_http_text = _insert_before_brace(http_text, s_close, srv_snippet)
+        new_http_text = _insert_after_brace(new_http_text, _h_open, http_snippet)
         new_srv_text = new_http_text
     else:
-        new_http_text = _insert_before_brace(http_text, h_close, http_snippet)
+        new_http_text = _insert_after_brace(http_text, _h_open, http_snippet)
         new_srv_text = _insert_before_brace(srv_text, s_close, srv_snippet)
 
     plan = [
