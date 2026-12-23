@@ -81,3 +81,23 @@ rewrites — unlike `[L]`), removes the 2 redundant `disabled` `RewriteCond`s fr
 rule and enforcement gate (62 fewer `RewriteCond` evaluations per legitimate request),
 and adds `[S=remaining]` on early rule matches. Linux CI Apache/Nginx benchmark deltas
 remain to be confirmed once the branch is pushed.
+
+### Root-cause decomposition of `disabled_mode` (Apache 2.4.54, 1200 req x 3 runs, conc 8)
+
+| Phase | Seq mean median [range] | P95 | P99 | Conc (8) RPS median [range] | Delta vs no `.htaccess` |
+|---|---:|---:|---:|---:|---:|
+| `baseline_no_htaccess` | 0.831 ms [0.773..0.887] | 1.038 ms | 1.458 ms | 5299.7 [5264.4..5304.7] | — |
+| `empty_htaccess` | 0.852 ms [0.797..0.960] | 1.045 ms | 1.908 ms | 5057.4 [4378.6..5522.2] | +0.021 ms |
+| `disabled_header_only` | 0.978 ms [0.953..1.072] | 1.238 ms | 16.549 ms | 4740.3 [4607.1..4987.7] | +0.147 ms |
+| `disabled_mode_full_core` | 1.294 ms [1.196..1.311] | 1.672 ms | 2.466 ms | 3943.1 [3822.7..4035.6] | +0.463 ms |
+| `naab_gate_core` | 1.594 ms [1.555..1.681] | 2.113 ms | 3.417 ms | 2763.7 [2500.1..2779.7] | +0.763 ms |
+| `naab_gate_core_monitor` | 1.566 ms [1.566..1.636] | 2.183 ms | 2.825 ms | 2236.7 [2182.6..2754.1] | +0.735 ms |
+| `naab_gate_core_plus_hardening` | 1.722 ms [1.686..1.744] | 2.250 ms | 12.563 ms | 2567.0 [2424.5..2575.5] | +0.891 ms |
+| `naab_gate_core_plus_bots` | 1.775 ms [1.668..1.790] | 2.265 ms | 15.917 ms | 2335.7 [2232.6..2336.0] | +0.944 ms |
+| `naab_gate_core_attacks` | 1.023 ms [0.972..1.126] | 1.409 ms | 1.768 ms | 5165.5 [5111.0..5391.3] | +0.192 ms |
+
+Breakdown of the +0.463 ms `disabled_mode_full_core` cost on Apache 2.4.54: +0.021 ms
+(5%) is stat/opening an empty `.htaccess`; +0.126 ms (27%) is `RewriteEngine On` + the
+mode-setting rule; and +0.316 ms (68%) is Apache re-parsing the full `.htaccess` file on
+every request even when `[S=N]` skips rule evaluation. Only removing the block or moving
+to server/VHost config eliminates per-request `.htaccess` parsing.

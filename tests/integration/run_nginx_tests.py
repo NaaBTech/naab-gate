@@ -314,6 +314,8 @@ def main():
             version,
         )
         inst.set_includes(core_maps, core_server, mode_default, custom_excl); inst.reload()
+        s_ex_bare, _, _ = request(inst.port, {"method": "GET", "path": "/search?id=1%20UNION%20SELECT%201"})
+        results.check("exclusions: NG-003 allowed on GET /search", s_ex_bare != 403 and s_ex_bare < 500, f"got {s_ex_bare}")
         s_ex_ok, _, _ = request(inst.port, {"method": "GET", "path": "/search/?id=1%20UNION%20SELECT%201"})
         results.check("exclusions: NG-003 allowed on GET /search/", s_ex_ok != 403 and s_ex_ok < 500, f"got {s_ex_ok}")
         s_ex_sub, _, _ = request(inst.port, {"method": "GET", "path": "/search/results?id=1%20UNION%20SELECT%201"})

@@ -30,24 +30,31 @@ RewriteEngine On
 # Record disabled decision marker when disabled via mode or legacy flag,
 # and skip ONLY NaaB Gate's own rules + enforcement gates via [S=N]
 # (unlike [L], [S=N] preserves downstream WordPress/app rewrites).
+# Also honor REDIRECT_* variants preserved across internal redirects
+# (e.g. WordPress/Laravel front-controller rewrites to index.php).
 RewriteCond %{ENV:NAAB_GATE_DISABLE} ^1$ [OR]
-RewriteCond %{ENV:NAAB_GATE_MODE} ^disabled$ [NC]
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_DISABLE} ^1$ [OR]
+RewriteCond %{ENV:NAAB_GATE_MODE} ^disabled$ [NC,OR]
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_MODE} ^disabled$ [NC]
 RewriteRule .* - [E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled,S=5]
 
 # NG-101 Vulnerability-scanner user-agent signatures (OPTIONAL) [low/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG101} !^1$
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG101} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{HTTP_USER_AGENT} (?:sqlmap|nikto|dirbuster|w3af|masscan|zgrab|nuclei|openvas|nessus|hydra|havij|whatweb) [NC]
 RewriteRule .* - [E=NAAB_GATE_RULE:NG-101,E=NAAB_GATE_SEVERITY:low,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:optional-bot,S=2]
 
 # NG-102 Null byte or CRLF sequence in user-agent (OPTIONAL) [low/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG102} !^1$
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG102} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{HTTP_USER_AGENT} (?:%00|%0d%0a|%0a%0d) [NC]
 RewriteRule .* - [E=NAAB_GATE_RULE:NG-102,E=NAAB_GATE_SEVERITY:low,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:optional-bot,S=1]
 
 # NG-103 Injection signatures in referrer (OPTIONAL) [low/low]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG103} !^1$
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG103} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{HTTP_REFERER} (?:%00|%0d%0a|(?:<|%3c)\s*script(?=[\s>/%+])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20)+(?:all(?:\s|\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)) [NC]
 RewriteRule .* - [E=NAAB_GATE_RULE:NG-103,E=NAAB_GATE_SEVERITY:low,E=NAAB_GATE_CONFIDENCE:low,E=NAAB_GATE_CATEGORY:optional-bot]
@@ -56,11 +63,13 @@ RewriteRule .* - [E=NAAB_GATE_RULE:NG-103,E=NAAB_GATE_SEVERITY:low,E=NAAB_GATE_C
 # Monitor mode sets decision=would_block and lets the request proceed;
 # blocking mode (default, including unset/unknown values) returns HTTP 403.
 RewriteCond %{ENV:NAAB_GATE_RULE} !^$
-RewriteCond %{ENV:NAAB_GATE_MODE} ^monitor$ [NC]
+RewriteCond %{ENV:NAAB_GATE_MODE} ^monitor$ [NC,OR]
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_MODE} ^monitor$ [NC]
 RewriteRule .* - [E=NAAB_GATE_DECISION:would_block,E=NAAB_GATE_MODE:monitor]
 
 RewriteCond %{ENV:NAAB_GATE_RULE} !^$
 RewriteCond %{ENV:NAAB_GATE_MODE} !^monitor$ [NC]
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_MODE} !^monitor$ [NC]
 RewriteRule .* - [F,E=NAAB_GATE_DECISION:blocked,E=NAAB_GATE_MODE:blocking]
 
 </IfModule>

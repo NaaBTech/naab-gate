@@ -54,7 +54,9 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
   generates unified enforcement gates for Apache and Nginx, uses safe Apache `[S=N]`
   short-circuiting for `disabled` mode (preserving downstream WordPress/app rewrites,
   unlike `[L]`) and early rule matches (removing 62 redundant per-request `RewriteCond`
-  checks), and copies logging templates into `dist/`.
+  checks), honors `REDIRECT_NAAB_GATE_*` across Apache internal redirects (so scoped
+  exclusions, `monitor`, and `disabled` survive WordPress/Laravel `index.php` rewrites),
+  and copies logging templates into `dist/`.
 - `scripts/nginx_exclusions.py`: fixed segment-boundary regex for `path_prefix` without
   trailing `/` (`(?:/.*|$)` instead of `(?:/|$)`) so `/search` matches `/search`,
   `/search/`, and `/search/results` without matching `/search-admin`.
@@ -81,7 +83,10 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 ### Known limitations (unchanged)
 
 - No POST-body, upload, JSON, or XML body inspection in core (`.htaccess` / Nginx map).
-- Apache structured JSON log collection requires server/VirtualHost `CustomLog` access.
+- Apache structured JSON log collection requires server/VirtualHost `CustomLog` access;
+  on front-controller/CGI internal redirects, Apache renames env vars to
+  `REDIRECT_NAAB_GATE_*`, so HTTP 200 `monitor` events may log `"-"` for `%{NAAB_GATE_RULE}e`
+  unless `%{REDIRECT_NAAB_GATE_RULE}e` is also logged.
 - LiteSpeed Enterprise and OpenLiteSpeed remain **unverified**.
 - Production-like long-duration false-positive soak remains outstanding.
 - Independent evaluation (`TP=59 TN=60 FP=0 FN=1`, `recall=0.9833`, `precision=1.0`,
