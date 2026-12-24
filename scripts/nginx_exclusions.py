@@ -14,6 +14,7 @@ Usage:
 """
 import argparse
 import json
+import os
 import pathlib
 import re
 import sys
@@ -28,7 +29,14 @@ ALLOWED_METHODS = {
     "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS",
     "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK",
 }
-HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
+# Host keys are matched against $server_name, i.e. the FIRST server_name
+# of the matched vhost, verbatim: a wildcard vhost's first name is the
+# literal "*.example.org" and a catch-all's is "_", so both spellings are
+# valid keys (escaped in the generated regex, never wildcard-expanded).
+# A single trailing dot (example.org.) is accepted and normalized.
+HOST_RE = re.compile(
+    r"^(?:_|\*\.[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.?|"
+    r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.?)$")
 ALLOWED_ENTRY_KEYS = {"rule", "hosts", "path_prefix", "methods", "reason"}
 
 
@@ -49,8 +57,11 @@ def validate_exclusions(data, valid_rule_ids):
     errors = []
     if not isinstance(data, dict):
         return ["exclusions config root must be a JSON object"]
+    unknown_root = sorted(set(data) - {"schema_version", "description", "exclusions"})
+    if unknown_root:
+        errors.append(f"unknown root key(s): {unknown_root} (typo would silently drop exclusions)")
     schema_ver = data.get("schema_version")
-    if schema_ver != SUPPORTED_SCHEMA_VERSION:
+    if type(schema_ver) is not int or schema_ver != SUPPORTED_SCHEMA_VERSION:
         errors.append(
             f"unsupported schema_version {schema_ver!r} "
             f"(expected {SUPPORTED_SCHEMA_VERSION})")
@@ -73,8 +84,8 @@ def validate_exclusions(data, valid_rule_ids):
         reason = entry.get("reason")
         if not isinstance(reason, str) or not reason.strip():
             errors.append(f"{label}: non-empty 'reason' string is required")
-        elif any(ch in reason for ch in "\r\n"):
-            errors.append(f"{label}: 'reason' must not contain newlines")
+        elif any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in reason):
+            errors.append(f"{label}: 'reason' must not contain control characters")
 
         hosts = entry.get("hosts")
         if hosts is not None:
@@ -102,11 +113,41 @@ def validate_exclusions(data, valid_rule_ids):
                 errors.append(f"{label}: 'path_prefix' must be a string starting with '/'")
             elif ".." in path_prefix:
                 errors.append(f"{label}: 'path_prefix' must not contain '..'")
-            elif any(ch in path_prefix for ch in "\r\n\t \"'$;#|"):
+            elif any(ch in path_prefix for ch in "\r\n\t \"'$;#|\\") or \
+                    any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in path_prefix):
+                # Backslash is forbidden: Nginx unescapes \\ inside quoted
+                # map keys before PCRE sees it, so "/\\d" would silently
+                # become the regex class \d and exclude digit paths.
                 errors.append(
                     f"{label}: 'path_prefix' contains forbidden character(s) "
-                    f"(whitespace, quote, $, ;, #, |, control)")
+                    f"(whitespace, quote, $, ;, #, |, backslash, control)")
+    # Exact-duplicate entries are almost certainly a copy/paste mistake.
+    seen = set()
+    for idx, entry in enumerate(entries):
+        if isinstance(entry, dict):
+            key = json.dumps(entry, sort_keys=True)
+            if key in seen:
+                errors.append(f"exclusions[{idx}]: exact duplicate of an earlier entry")
+            seen.add(key)
+    if len(entries) > 256:
+        errors.append(f"too many exclusions ({len(entries)} > 256; map regex cost per request)")
     return errors
+
+
+def exclusion_warnings(data):
+    """Non-fatal warnings for over-broad exclusions (never silently global)."""
+    warnings = []
+    for idx, entry in enumerate(data.get("exclusions", []) if isinstance(data, dict) else []):
+        if not isinstance(entry, dict):
+            continue
+        scoped = bool(entry.get("hosts") or entry.get("methods")
+                      or (entry.get("path_prefix") not in (None, "", "/")))
+        if not scoped:
+            warnings.append(
+                f"exclusions[{idx}]: {entry.get('rule')} is excluded GLOBALLY "
+                f"(all hosts, methods and paths) - add hosts/methods/path_prefix "
+                f"to scope it, or confirm this is intentional")
+    return warnings
 
 
 def _excl_var(rule_id):
@@ -122,7 +163,12 @@ def _escape_nginx_regex(text):
 def _entry_to_map_pattern(entry):
     hosts = entry.get("hosts")
     if hosts:
-        host_part = "(?:" + "|".join(_escape_nginx_regex(h.lower()) for h in sorted(set(hosts))) + ")"
+        # Normalize: lowercase, strip one trailing dot, then allow an
+        # optional trailing dot in $server_name so example.org and
+        # example.org. entries both match either configured spelling.
+        normalized = sorted({h.lower().rstrip(".") for h in hosts})
+        host_part = "(?:" + "|".join(
+            _escape_nginx_regex(h) + r"\.?" for h in normalized) + ")"
     else:
         host_part = "[^|]*"
 
@@ -144,7 +190,9 @@ def _entry_to_map_pattern(entry):
         # "/search/results", without matching "/search-admin".
         path_part = _escape_nginx_regex(path_prefix) + "(?:/.*|$)"
 
-    return f"~*^{host_part}\\|{method_part}\\|{path_part}$"
+    # Host/method are case-insensitive; the path is NOT (case-sensitive
+    # backends must not inherit a /Admin exclusion on /admin).
+    return f"~^(?i:{host_part}\\|{method_part})\\|{path_part}$"
 
 
 def render_exclusions_maps(rules, exclusions_data, version):
@@ -159,13 +207,19 @@ def render_exclusions_maps(rules, exclusions_data, version):
         "# Do NOT edit this file by hand. Edit config/nginx/exclusions.json and re-run:",
         "#   python scripts/build.py   (or python scripts/nginx_exclusions.py)",
         "# Include in the http {} context alongside naab-gate-maps.conf.",
-        '# Key format: "$host|$request_method|$uri" (normalized path, no query string).',
+        '# Key format: "$server_name|$request_method|$uri" (config-controlled vhost',
+        '# name, not the attacker-controlled Host header; normalized path).',
+        '# $server_name is the FIRST server_name of the matched vhost only:',
+        '# for "server_name example.org *.example.org;" the key is example.org;',
+        '# a wildcard-first vhost keys on the literal *.example.org and a',
+        '# catch-all on _. List that first name in exclusions.json hosts.',
+        '# Trailing-dot spellings (example.org.) match the same entry.',
         "",
     ]
     for rule in rules:
         rid = rule["id"]
         entries = by_rule[rid]
-        lines.append(f"map \"$host|$request_method|$uri\" {_excl_var(rid)} {{")
+        lines.append(f"map \"$server_name|$request_method|$uri\" {_excl_var(rid)} {{")
         lines.append('    default "";')
         for entry in entries:
             reason = entry["reason"].strip()
@@ -179,7 +233,7 @@ def render_exclusions_maps(rules, exclusions_data, version):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Validate and compile NaaB Gate Nginx exclusions")
+        description="Validate and compile NaaB Gate Nginx exclusions", allow_abbrev=False)
     parser.add_argument("--registry", default=str(DEFAULT_REGISTRY))
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT))
@@ -203,6 +257,8 @@ def main(argv=None):
             print(" -", err, file=sys.stderr)
         return 1
 
+    for warning in exclusion_warnings(exclusions):
+        print(f"WARNING: {warning}", file=sys.stderr)
     rendered = render_exclusions_maps(
         rules, exclusions, registry.get("registry_version", "0.0.0"))
     out_path = pathlib.Path(args.output)
@@ -214,8 +270,13 @@ def main(argv=None):
         print(f"OK: {len(exclusions['exclusions'])} Nginx exclusion(s) validated; {out_path.name} up to date.")
         return 0
 
+    if out_path.is_dir():
+        print(f"ERROR: --output is a directory: {out_path}", file=sys.stderr)
+        return 1
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_bytes(rendered.encode("utf-8"))
+    tmp = out_path.with_name(out_path.name + ".naabgate-tmp")
+    tmp.write_bytes(rendered.encode("utf-8"))
+    os.replace(tmp, out_path)
     print(f"OK: {len(exclusions['exclusions'])} Nginx exclusion(s) validated -> {out_path}")
     return 0
 

@@ -65,7 +65,11 @@ def request(port, case):
 def run_cases(inst, cases, expect_block, results, label):
     print(f"[{label}] {len(cases)} cases")
     for case in cases:
-        status, _h, _b = request(inst.port, case)
+        try:
+            status, _h, _b = request(inst.port, case)
+        except Exception as exc:  # one bad case fails, not the whole suite
+            results.check(f"{label}: {case['name']}", False, f"request error: {exc}")
+            continue
         want_block = case.get("expect_block", expect_block)
         if "expect_status" in case:
             expected = case["expect_status"]
@@ -90,7 +94,8 @@ def registry_target_case(rule, example):
     # Registry examples are pattern-target strings and may contain literal
     # spaces (e.g. `<script src=x>`); a request line cannot. Encode spaces
     # as %20 — patterns include %20 alternatives wherever a separator matters.
-    example = example.replace(" ", "%20")
+    if target in ("QUERY_STRING", "REQUEST_URI", "THE_REQUEST"):
+        example = example.replace(" ", "%20")
     if target == "QUERY_STRING":
         return {"method": "GET", "path": "/?" + example}
     if target in ("REQUEST_URI", "THE_REQUEST"):
@@ -133,7 +138,7 @@ def registry_cases(rules, positives=True, negatives=True):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--binary", default=None, help="path to httpd/apache2 binary")
     parser.add_argument("--keep-workdir", default=None, help="directory to keep test files in (debugging)")
     args = parser.parse_args()
@@ -370,7 +375,19 @@ def main():
         run_cases(inst, registry_cases(core_rules, positives=False), False, results, "registry/core-negatives")
         for rule in core_rules:
             inst.set_htaccess(build_mod.render_block([rule], registry_version, optional=False))
-            run_cases(inst, registry_cases([rule], negatives=False), True, results,
+            iso_cases = registry_cases([rule], negatives=False)
+            if sys.platform == "win32" and rule["target"] == "THE_REQUEST":
+                # On Windows Apache with default AllowEncodedSlashes Off, backslash
+                # is a path separator: raw '\' in URI path is rejected by core with
+                # 400 (AH10244) and '%5c' returns 404 before .htaccess runs (verified
+                # 403 with AllowEncodedSlashes NoDecode). Linux stays strict 403.
+                for c in iso_cases:
+                    path_only = c["path"].split("?", 1)[0]
+                    if "\\" in path_only:
+                        c["expect_status"] = [400, 403]
+                    elif "%5c" in path_only.lower():
+                        c["expect_status"] = [403, 404]
+            run_cases(inst, iso_cases, True, results,
                       f"registry/core-isolated:{rule['id']}")
         inst.set_htaccess(core + "\n" + bots)
         run_cases(inst, registry_cases(bots_rules, positives=False), False, results, "registry/bots-negatives")

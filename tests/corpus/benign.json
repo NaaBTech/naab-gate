@@ -1,5 +1,5 @@
 {
-  "dataset_version": "1.0.0",
+  "dataset_version": "1.1.0",
   "description": "Independent realistic benign-request evaluation corpus covering WordPress, WooCommerce, Laravel, PHP apps, REST APIs, authentication, admin panels, search, uploads, and tricky legitimate edge cases.",
   "cases": [
     {"id": "BEN-001", "app": "generic", "method": "GET", "path": "/", "expected_detect": false},
@@ -61,6 +61,26 @@
     {"id": "BEN-057", "app": "edge", "method": "GET", "path": "/", "headers": {"User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"}, "expected_detect": false},
     {"id": "BEN-058", "app": "upload", "method": "POST", "path": "/wp-admin/async-upload.php", "expected_detect": false},
     {"id": "BEN-059", "app": "integration", "method": "POST", "path": "/webhooks/stripe", "expected_detect": false},
-    {"id": "BEN-060", "app": "integration", "method": "GET", "path": "/healthz?check=ready", "expected_detect": false}
+    {"id": "BEN-060", "app": "integration", "method": "GET", "path": "/healthz?check=ready", "expected_detect": false},
+    {"id": "BEN-061", "app": "search", "method": "GET", "path": "/?s=wait...", "expected_detect": false},
+    {"id": "BEN-062", "app": "shop", "method": "GET", "path": "/?price=100..", "expected_detect": false},
+    {"id": "BEN-063", "app": "blog", "method": "GET", "path": "/blog/hello.../world", "expected_detect": false},
+    {"id": "BEN-064", "app": "docs", "method": "GET", "path": "/?q=metadata:text/html+explained", "expected_detect": false},
+    {"id": "BEN-065", "app": "docs", "method": "GET", "path": "/?page=darwin.ini+guide", "expected_detect": false},
+    {"id": "BEN-066", "app": "downloads", "method": "GET", "path": "/downloads/app.tar.xz", "expected_detect": false},
+    {"id": "BEN-067", "app": "downloads", "method": "GET", "path": "/downloads/backup-plugin.zip", "expected_detect": false},
+    {"id": "BEN-068", "app": "downloads", "method": "GET", "path": "/downloads/database-exporter.zip", "expected_detect": false},
+    {"id": "BEN-069", "app": "downloads", "method": "GET", "path": "/downloads/dump-truck-manual.zip", "expected_detect": false},
+    {"id": "BEN-070", "app": "config", "method": "GET", "path": "/.env.production.example", "expected_detect": false},
+    {"id": "BEN-071", "app": "config", "method": "GET", "path": "/.env.example.json", "expected_detect": false},
+    {"id": "BEN-072", "app": "search", "method": "GET", "path": "/?x=<div&onload=alert(1)>", "expected_detect": false},
+    {"id": "BEN-073", "app": "shop", "method": "GET", "path": "/?sort=name|title", "expected_detect": false},
+    {"id": "BEN-074", "app": "docs", "method": "GET", "path": "/?q=information_schema2+guide", "expected_detect": false},
+    {"id": "BEN-075", "app": "search", "method": "GET", "path": "/?q=fish+and+chips+2026", "expected_detect": false},
+    {"id": "BEN-076", "app": "shop", "method": "GET", "path": "/?filter=color%3dred+and+size%3d2", "expected_detect": false},
+    {"id": "BEN-077", "app": "blog", "method": "GET", "path": "/blog/reboot.ini+notes", "expected_detect": false},
+    {"id": "BEN-078", "app": "docs", "method": "GET", "path": "/?q=xjavascript:notes", "expected_detect": false},
+    {"id": "BEN-079", "app": "integration", "method": "GET", "path": "/?check=ready&mode=full", "expected_detect": false},
+    {"id": "BEN-080", "app": "downloads", "method": "GET", "path": "/downloads/release-notes.tar.gz", "expected_detect": false}
   ]
 }

@@ -1,4 +1,4 @@
-# BEGIN NAAB GATE 1.0.0 [OPTIONAL BOTS MODULE (not included by default)]
+# BEGIN NAAB GATE 1.1.1 [OPTIONAL BOTS MODULE (not included by default)]
 # NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech
 # Stop malicious requests before they reach your application.
 # OPTIONAL: User-Agent / Referer based friction rules only.
@@ -42,7 +42,7 @@ RewriteRule .* - [E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled,S=5]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG101} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG101} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{HTTP_USER_AGENT} (?:sqlmap|nikto|dirbuster|w3af|masscan|zgrab|nuclei|openvas|nessus|hydra|havij|whatweb) [NC]
+RewriteCond %{HTTP_USER_AGENT} (?<![A-Za-z0-9])(?:sqlmap|nikto|dirbuster|w3af|masscan|zgrab|nuclei|openvas|nessus|hydra|havij|whatweb)(?![A-Za-z0-9]) [NC]
 RewriteRule .* - [E=NAAB_GATE_RULE:NG-101,E=NAAB_GATE_SEVERITY:low,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:optional-bot,S=2]
 
 # NG-102 Null byte or CRLF sequence in user-agent (OPTIONAL) [low/medium]
@@ -56,7 +56,7 @@ RewriteRule .* - [E=NAAB_GATE_RULE:NG-102,E=NAAB_GATE_SEVERITY:low,E=NAAB_GATE_C
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG103} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG103} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{HTTP_REFERER} (?:%00|%0d%0a|(?:<|%3c)\s*script(?=[\s>/%+])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])union(?:\s|\+|%20)+(?:all(?:\s|\+|%20)+)?select(?:[^a-zA-Z0-9_]|$)) [NC]
+RewriteCond %{HTTP_REFERER} (?:%00|%0d%0a|(?:<|%3c)(?:\s|\+|%20)*(?:s|%73|%53)(?:c|%63|%43)(?:r|%72|%52)(?:i|%69|%49)(?:p|%70|%50)(?:t|%74|%54)(?=[\s>/%+])|(?:^|(?:/|%2f)(?:\*|%2a)(?:!|%21)(?:[0-9]|%3[0-9]){0,6}|%20|%09|%0a|%0b|%0c|%0d|\+|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|[^A-Za-z0-9_])(?:u|%75|%55)(?:n|%6e|%4e)(?:i|%69|%49)(?:o|%6f|%4f)(?:n|%6e|%4e)(?:(?:\*|%2a)(?:/|%2f)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d)))|(?:\(|%28))*|(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d)))|(?:\(|%28))+|(?=(?:/|%2f)(?:\*|%2a)(?:!|%21))|(?:\*|%2a)(?:/|%2f))(?:(?:(?:a|%61|%41)(?:l|%6c|%4c)(?:l|%6c|%4c)|(?:d|%64|%44)(?:i|%69|%49)(?:s|%73|%53)(?:t|%74|%54)(?:i|%69|%49)(?:n|%6e|%4e)(?:c|%63|%43)(?:t|%74|%54))(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d)))|(?:\(|%28))+)?(?:(?:/|%2f)(?:\*|%2a)(?:!|%21)(?:[0-9]|%3[0-9]){0,6})?(?:s|%73|%53)(?:e|%65|%45)(?:l|%6c|%4c)(?:e|%65|%45)(?:c|%63|%43)(?:t|%74|%54)(?:(?:\*|%2a)(?:/|%2f))?(?:[^a-zA-Z0-9_]|$)) [NC]
 RewriteRule .* - [E=NAAB_GATE_RULE:NG-103,E=NAAB_GATE_SEVERITY:low,E=NAAB_GATE_CONFIDENCE:low,E=NAAB_GATE_CATEGORY:optional-bot]
 
 # Enforce decision for the first matched rule.
@@ -74,4 +74,4 @@ RewriteRule .* - [F,E=NAAB_GATE_DECISION:blocked,E=NAAB_GATE_MODE:blocking]
 
 </IfModule>
 
-# END NAAB GATE 1.0.0
+# END NAAB GATE 1.1.1

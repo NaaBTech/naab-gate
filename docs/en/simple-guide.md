@@ -12,8 +12,9 @@ In your hosting file manager (or FTP), copy your site's `.htaccess` file to
 
 ### Way A — no shell needed (shared hosting, recommended for most users)
 
-1. Download `naab-gate-1.0.0-apache.zip` from the GitHub Release (or open
-   `dist/apache/.htaccess` in this repository).
+1. Download the latest published release archive (`naab-gate-1.0.0-apache.zip`)
+   from the GitHub Release — or, if you obtained this 1.1.1 tree directly
+   (it is not yet tagged or published), open `dist/apache/.htaccess` in it.
 2. Copy **the whole text** of that file.
 3. Open your site's `.htaccess` in the file manager and paste it at the **very top**,
    before the `# BEGIN WordPress` block (if present). Save.

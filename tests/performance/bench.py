@@ -119,7 +119,7 @@ def run_phase(port, corpus, n_requests, concurrency):
         "concurrency": concurrency,
         "errors": errors,
         "elapsed_s": round(elapsed, 3),
-        "requests_per_s": round(n_requests / elapsed, 1) if elapsed else None,
+        "requests_per_s": round(n / elapsed, 1) if elapsed else None,  # completed, not requested
         "mean_ms": round(statistics.mean(latencies), 3) if n else None,
         "p50_ms": round(latencies[n // 2], 3) if n else None,
         "p95_ms": round(latencies[max(0, int(n * 0.95) - 1)], 3) if n else None,
@@ -166,8 +166,8 @@ def _bench_apache(binary, workdir, corpus, attack_corpus, requests_n, concurrenc
 def _bench_nginx(binary, workdir, corpus, attack_corpus, requests_n, concurrency):
     dist = ROOT / "dist" / "nginx"
     mode_blk = (dist / "naab-gate-mode.conf").read_text(encoding="utf-8")
-    mode_mon = 'map $host $naab_mode { default "monitor"; }\n'
-    mode_dis = 'map $host $naab_mode { default "disabled"; }\n'
+    mode_mon = 'map $server_name $naab_mode { default "monitor"; }\n'
+    mode_dis = 'map $server_name $naab_mode { default "disabled"; }\n'
     maps = (dist / "naab-gate-maps.conf").read_text(encoding="utf-8")
     excl = (dist / "naab-gate-exclusions-maps.conf").read_text(encoding="utf-8")
     srv = (dist / "naab-gate-server.conf").read_text(encoding="utf-8")
@@ -210,15 +210,15 @@ def _bench_nginx(binary, workdir, corpus, attack_corpus, requests_n, concurrency
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--engine", choices=("apache", "nginx"), default="apache")
     parser.add_argument("--binary", default=None)
     parser.add_argument("--requests", type=int, default=1200)
     parser.add_argument("--concurrency", type=int, default=8)
     parser.add_argument("--output", default=str(ROOT / "tests" / "performance" / "results.json"))
     args = parser.parse_args()
-    if args.concurrency < 1:
-        print("--concurrency must be >= 1", file=sys.stderr)
+    if args.concurrency < 1 or args.requests < 1:
+        print("--concurrency and --requests must be >= 1", file=sys.stderr)
         return 2
 
     if args.engine == "apache":
@@ -270,7 +270,19 @@ def main():
     out.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(f"wrote {out}")
     print(f"concurrent overhead vs baseline: {results.get('concurrent_overhead_pct')}%")
-    return 0
+    # A phase full of errors / a dead server must not bench as "fast".
+    failures = []
+    if sanity is None or sanity >= 500:
+        failures.append(f"baseline sanity status {sanity}")
+    for label, modes in results["phases"].items():
+        for mode, snap in modes.items():
+            if snap["errors"] > 0:
+                failures.append(f"{label}/{mode}: {snap['errors']} error(s)")
+            if snap["mean_ms"] is None:
+                failures.append(f"{label}/{mode}: no completed requests")
+    for failure in failures:
+        print(f"BENCH FAIL: {failure}", file=sys.stderr)
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

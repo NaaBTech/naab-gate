@@ -1,5 +1,10 @@
 # Documentation Parity (English / Persian)
 
+> **Historical snapshot — superseded.** Numbers and architecture in this document
+> predate the current tree (execution modes, Nginx exclusions/installer, NG-030).
+> See `docs/roadmap/DEVELOPMENT-STATUS.md` and `CHANGELOG.md` [Unreleased] for current state.
+
+
 | Item | Detail |
 |---|---|
 | Date | 2026-12-20 (updated from 2026-12-18 rc.2 audit) |
@@ -10,7 +15,7 @@
 
 | Topic | English | Persian | Parity notes |
 |---|---|---|---|
-| Overview / project status | `README.md` | `docs/fa/README.md` | Consistent (`1.0.0`, Apache + Nginx editions, limitations pointer). |
+| Overview / project status | `README.md` | `docs/fa/README.md` | Consistent (published `1.0.0`, current tree `1.1.1`, Apache + Nginx editions, limitations pointer). |
 | Simple guide | `docs/en/simple-guide.md` | `docs/fa/simple-guide.md` | Full beginner walkthrough in both languages. |
 | Installation | `docs/en/installation.md` | `docs/fa/installation.md` | Full/faithful. Includes FollowSymLinks + BOM prerequisites and interactive installer note. |
 | Configuration & exclusions | `docs/en/configuration.md` | `docs/fa/configuration.md` | E-flag mechanism (not SetEnv) consistent in both. |

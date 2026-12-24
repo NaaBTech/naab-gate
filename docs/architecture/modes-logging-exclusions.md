@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted (implemented on `feature/v1.1-comprehensive-improvements`) |
+| Status | Accepted (merged via PR #22; hardened in `1.1.1`) |
 | Context | v1.0.0 shipped blocking-only rules with no runtime mode toggle, minimal Apache log env attribution, and manual comment-out exclusions in Nginx. |
 
 ## Decisions
@@ -27,7 +27,7 @@
    - Users never hand-edit generated rule files; exclusions survive regeneration.
 
 4. **Safe automated Nginx installer (`scripts/install_nginx.py`):**
-   - Mirrors `scripts/install.py` safety principles: dry-run default, brace/comment/quote-aware block parser, strict marker state machine, BOM/mixed-EOL refusal, timestamped backups, atomic writes, automatic rollback on `nginx -t` failure, explicit `--reload`.
+   - Mirrors `scripts/install.py` safety principles: dry-run default, brace/comment/quote-aware block parser, strict marker state machine, BOM/mixed-EOL refusal, timestamped backups, atomic writes, automatic rollback on `nginx -t` failure, explicit `install_nginx.py --reload`.
 
 ## Trade-offs
 

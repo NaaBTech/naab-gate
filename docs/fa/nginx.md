@@ -18,10 +18,10 @@
 
 ```bash
 python scripts/install_nginx.py discover
-python scripts/install_nginx.py install --conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf
-python scripts/install_nginx.py install --conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes
+python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf
+python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes
 # ریلود فقط به‌صورت صریح و پس از موفقیت nginx -t:
-python scripts/install_nginx.py install --conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes --reload
+python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes --reload
 ```
 
 زیرفرمان‌های دیگر: `status`، `verify` و `remove` (با `--yes` برای اعمال). این ابزار پشتیبان
@@ -72,3 +72,10 @@ python scripts/build.py
 - LiteSpeed/OpenLiteSpeed همچنان **تأییدنشده**‌اند و ادعایی دربارهٔ آن‌ها نمی‌شود.
 
 جزئیات انگلیسی: `docs/en/nginx.md` و رکوردهای تصمیم: `docs/architecture/nginx-edition.md` و `docs/architecture/modes-logging-exclusions.md`.
+
+## کلیدگذاری `$server_name`
+
+نقشهٔ حالت و نقشه‌های استثنا روی `$server_name` کلید می‌خورند که فقط اولین
+`server_name` هاست مجازی منطبق است: هاست wildcard-first روی `*.example.org`
+لفظی و catch-all روی `_` کلید می‌خورد. در `hosts` استثناها همین شکل‌ها و
+شکل نقطهٔ انتهایی (`example.org.`) پذیرفته می‌شوند.

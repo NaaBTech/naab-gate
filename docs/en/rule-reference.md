@@ -1,9 +1,9 @@
 # Rule reference
 
-Generated from `rules/registry/rules.json` (registry 1.0.0, reviewed 2026-12-18).
+Generated from `rules/registry/rules.json` (registry 1.1.1, reviewed 2026-12-23).
 Severity/confidence describe the signature, not your overall security. Every rule below is opt-out individually (see configuration.md).
 
-## Core rules (default enabled)
+## Core rules (30, default enabled)
 
 | ID | Rule | Target | Sev/Conf |
 |---|---|---|---|
@@ -23,7 +23,7 @@ Severity/confidence describe the signature, not your overall security. Every rul
 | NG-014 | Overlong UTF-8 / legacy %u encoding in query string | QUERY_STRING | medium/medium |
 | NG-015 | Oversized query string | QUERY_STRING | medium/medium |
 | NG-016 | Traversal spelling in raw request line | THE_REQUEST | high/high |
-| NG-017 | Encoded angle brackets in request line | THE_REQUEST | medium/medium |
+| NG-017 | Encoded angle brackets in request path | THE_REQUEST | medium/medium |
 | NG-018 | Environment file access in request URI | REQUEST_URI | critical/high |
 | NG-019 | Version-control metadata access in request URI | REQUEST_URI | high/high |
 | NG-020 | Apache configuration file access in request URI | REQUEST_URI | high/high |
@@ -35,7 +35,8 @@ Severity/confidence describe the signature, not your overall security. Every rul
 | NG-026 | TRACK request method | REQUEST_METHOD | medium/high |
 | NG-027 | Injection signatures in request URI path | REQUEST_URI | high/medium |
 | NG-028 | System binary or passwd path in request URI | REQUEST_URI | high/high |
-| NG-029 | Raw backslash in request line | THE_REQUEST | medium/medium |
+| NG-029 | Raw backslash in request path | THE_REQUEST | medium/medium |
+| NG-030 | Shell command injection sequence in query string | QUERY_STRING | high/medium |
 
 ## Optional bots module (NG-101…103, off unless appended)
 
@@ -53,6 +54,10 @@ Full per-rule rationale, compatibility notes and positive/negative examples live
 - **Developer/security content**: articles and code viewers discussing these strings in GET parameters — same scoped handling.
 - **Intentional public files**: downloads named like backups/dumps (NG-021), public `.conf` downloads (NG-022 unsigned), tutorial paths like `/bin/bash/…` (NG-028) — rename or scope-exclude the path.
 - **Apps passing filesystem paths in GET** (NG-002) or raw HTML in GET (NG-007/009): fix the app parameter handling or scope-exclude.
+- **Shell-shaped lists** (NG-030): pipe/semicolon lists whose item is a command word
+  (`dog|cat`, `sort|head`, `;env`, `|find`, `;echo …`) and search text quoting shell
+  snippets match by design — the command list includes everyday words (env, echo, find,
+  head, tail, ps, dig, eval, exec). Scope-exclude NG-030 on that endpoint only.
 - **Very large GET payloads** (SAML/OAuth signed URLs > 8 KB, NG-015/024): prefer POST; otherwise scope-exclude that endpoint.
 
 Retired/never-shipped ideas are recorded in the research document (remote-host blocking, YAML blocking, curl blocking, broad character classes) with the reasons they were rejected.

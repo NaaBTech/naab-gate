@@ -57,10 +57,20 @@
     {"name": "NG-027 uppercase UNION SELECT in path", "method": "GET", "path": "/item/1%20UNION%20SELECT%201"},
     {"name": "NG-027 uppercase SCRIPT tag in path", "method": "GET", "path": "/page/<SCRIPT>alert(1)</SCRIPT>"},
     {"name": "NG-028 /etc/passwd path", "method": "GET", "path": "/etc/passwd"},
-    {"name": "NG-028 /bin/bash path", "method": "GET", "path": "/bin/bash"}
+    {"name": "NG-028 /bin/bash path", "method": "GET", "path": "/bin/bash"},
+    {"name": "NG-030 pipe command injection", "method": "GET", "path": "/?ping=127.0.0.1|whoami"},
+    {"name": "NG-030 semicolon command injection", "method": "GET", "path": "/?x=1;id"},
+    {"name": "NG-003 encoded-letter UNION SELECT", "method": "GET", "path": "/?id=1%20%75nion%20select%201"},
+    {"name": "NG-007 encoded-letter script tag", "method": "GET", "path": "/?q=<%73cript>alert(1)</%73cript>"},
+    {"name": "NG-018 encoded dot env path", "method": "GET", "path": "/%2eenv"},
+    {"name": "NG-019 encoded git config path", "method": "GET", "path": "/%2egit/config"}
   ],
   "core_allow": [
     {"name": "home page", "method": "GET", "path": "/"},
+    {"name": "search heart encoded angle bracket in QS", "method": "GET", "path": "/?s=I+%3C3+you"},
+    {"name": "search windows path backslash in QS", "method": "GET", "path": "/?q=C:\\Users\\docs"},
+    {"name": "woo pipe filter values", "method": "GET", "path": "/shop/?filter_color=red|blue"},
+    {"name": "redirect to env-named page in QS", "method": "GET", "path": "/redirect?to=/environment-page"},
     {"name": "WP admin index", "method": "GET", "path": "/wp-admin/"},
     {"name": "WP admin-ajax heartbeat", "method": "GET", "path": "/wp-admin/admin-ajax.php?action=heartbeat"},
     {"name": "WP REST API posts with unicode search", "method": "GET", "path": "/wp-json/wp/v2/posts?per_page=10&search=caf%C3%A9"},

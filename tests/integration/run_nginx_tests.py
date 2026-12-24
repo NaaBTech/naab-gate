@@ -78,6 +78,15 @@ class NginxInstance:
         (self.prefix / "logs").mkdir(parents=True, exist_ok=True)
         for d in ("client_body_temp", "proxy_temp", "fastcgi_temp", "scgi_temp", "uwsgi_temp"):
             (self.prefix / "temp" / d).mkdir(parents=True, exist_ok=True)
+        # When run as root, nginx workers drop to www-data/nobody and cannot
+        # traverse mkdtemp's 0700 workdir (readiness then never succeeds).
+        # Make the tree traversable/readable; temp dirs need worker write.
+        for d in (self.workdir, self.docroot, self.prefix, self.prefix / "logs",
+                  self.prefix / "temp"):
+            d.chmod(0o755)
+        for d in ("client_body_temp", "proxy_temp", "fastcgi_temp", "scgi_temp", "uwsgi_temp"):
+            (self.prefix / "temp" / d).chmod(0o777)
+        (self.docroot / "index.html").chmod(0o644)
         mime_candidates = [
             self.binary.resolve().parent.parent / "conf" / "mime.types",
             pathlib.Path("/etc/nginx/mime.types"),
@@ -89,8 +98,8 @@ class NginxInstance:
                 break
         logging_conf = (DIST_NGINX / "naab-gate-logging.conf").read_text(encoding="utf-8")
         conf = f"""
-pid {self.prefix.as_posix()}/nginx.pid;
-error_log {self.error_log.as_posix()} warn;
+pid "{self.prefix.as_posix()}/nginx.pid";
+error_log "{self.error_log.as_posix()}" warn;
 daemon off;
 worker_processes 1;
 events {{ worker_connections 64; }}
@@ -99,18 +108,30 @@ http {{
     client_header_buffer_size 32k;
     large_client_header_buffers 4 32k;
     {logging_conf}
-    access_log {self.workdir.as_posix()}/access.log;
+    access_log "{self.workdir.as_posix()}/access.log";
     include "{self.mode_file.as_posix()}";
     include "{self.maps_file.as_posix()}";
     include "{self.excl_file.as_posix()}";
     server {{
         listen 127.0.0.1:{self.port};
-        server_name _;
+        server_name excluded.example;
         root "{self.docroot.as_posix()}";
         index index.html;
-        access_log {self.security_log.as_posix()} naabgate_json if=$naab_log;
+        access_log "{self.security_log.as_posix()}" naabgate_json if=$naab_log;
         include "{self.server_file.as_posix()}";
-        location / {{ try_files $uri =404; }}
+        location / {{ try_files $uri $uri/ =404; }}
+    }}
+    # Second vhost so host-scoped exclusions/modes (keyed on the
+    # config-controlled $server_name) can be tested honestly: the Host
+    # header selects the vhost, it cannot spoof the mode/exclusion key.
+    server {{
+        listen 127.0.0.1:{self.port};
+        server_name other.example;
+        root "{self.docroot.as_posix()}";
+        index index.html;
+        access_log "{self.security_log.as_posix()}" naabgate_json if=$naab_log;
+        include "{self.server_file.as_posix()}";
+        location / {{ try_files $uri $uri/ =404; }}
     }}
 }}
 """
@@ -122,12 +143,16 @@ http {{
         return self
 
     def set_includes(self, maps_text, server_text, mode_text=None, excl_text=None):
-        self.maps_file.write_text(maps_text, encoding="utf-8")
-        self.server_file.write_text(server_text, encoding="utf-8")
+        def _atomic(path, text):
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            tmp.replace(path)
+        _atomic(self.maps_file, maps_text)
+        _atomic(self.server_file, server_text)
         if mode_text is not None:
-            self.mode_file.write_text(mode_text, encoding="utf-8")
+            _atomic(self.mode_file, mode_text)
         if excl_text is not None:
-            self.excl_file.write_text(excl_text, encoding="utf-8")
+            _atomic(self.excl_file, excl_text)
 
     def _signal(self, sig, check=False):
         proc = subprocess.run([str(self.binary), "-s", sig, "-c", str(self.conf), "-p", str(self.prefix)],
@@ -137,26 +162,81 @@ http {{
                 f"nginx -s {sig} failed rc={proc.returncode}: {proc.stderr or proc.stdout}\n{self.error_tail()}")
         return proc
 
-    def reload(self):
-        self._signal("reload", check=True)
-        time.sleep(0.8)
+    def _worker_pids(self):
+        # POSIX only (Linux CI / local root runs); empty set elsewhere,
+        # where reload() falls back to the readiness poll alone.
+        pids = set()
+        if self.proc is None:
+            return pids
+        proc_dir = pathlib.Path("/proc")
+        if not proc_dir.is_dir():
+            return pids
+        for entry in proc_dir.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+                ppid = int(stat.rsplit(")", 1)[1].split()[1])
+            except Exception:
+                continue
+            if ppid == self.proc.pid:
+                pids.add(int(entry.name))
+        return pids
 
-    def start(self):
-        self.proc = subprocess.Popen(
-            [str(self.binary), "-c", str(self.conf), "-p", str(self.prefix)],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        deadline = time.time() + 30
+    def reload(self):
+        # Validate BEFORE signaling: `nginx -s reload` returns 0 when the
+        # signal is delivered even if the new config is invalid (master
+        # keeps old workers), which would silently test the previous
+        # config and false-pass the artifact under test.
+        proc = subprocess.run(
+            [str(self.binary), "-t", "-c", str(self.conf), "-p", str(self.prefix)],
+            capture_output=True, text=True, timeout=30)
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"nginx -t failed before reload: {proc.stderr or proc.stdout}\n{self.error_tail()}")
+        old_workers = self._worker_pids()
+        self._signal("reload", check=True)
+        # Wait until the pre-reload workers have exited: they keep serving
+        # the OLD config during graceful shutdown, and a bare GET / 200
+        # readiness poll cannot tell old from new (both return 200), which
+        # made whole phases silently test the previous config.
+        deadline = time.time() + 15
+        while old_workers and time.time() < deadline:
+            if not (old_workers & self._worker_pids()):
+                break
+            time.sleep(0.1)
+        # Poll for readiness instead of a fixed sleep.
+        deadline = time.time() + 10
         while time.time() < deadline:
-            if self.proc.poll() is not None:
-                out = self.proc.stdout.read() if self.proc.stdout else b""
-                raise RuntimeError(f"nginx exited early rc={self.proc.returncode}: {out[:1500]!r}\n{self.error_tail()}")
             try:
                 conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=2)
                 conn.request("GET", "/")
-                resp = conn.getresponse(); resp.read(); conn.close()
-                return self
+                resp = conn.getresponse(); body = resp.read(); conn.close()
+                if resp.status == 200 and b"naab-gate-nginx-test" in body:
+                    return
             except Exception:
-                time.sleep(0.25)
+                pass
+            time.sleep(0.1)
+        raise RuntimeError(f"nginx did not become ready after reload\n{self.error_tail()}")
+
+    def start(self):
+        self._stdout_file = open(self.workdir / "nginx-stdout.log", "wb")
+        self.proc = subprocess.Popen(
+            [str(self.binary), "-c", str(self.conf), "-p", str(self.prefix)],
+            stdout=self._stdout_file, stderr=subprocess.STDOUT)
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"nginx exited early rc={self.proc.returncode}\n{self.error_tail()}")
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=2)
+                conn.request("GET", "/")
+                resp = conn.getresponse(); body = resp.read(); conn.close()
+                if resp.status == 200 and b"naab-gate-nginx-test" in body:
+                    return self
+            except Exception:
+                pass
+            time.sleep(0.25)
         raise RuntimeError(f"nginx did not become ready\n{self.error_tail()}")
 
     def stop(self):
@@ -199,7 +279,11 @@ def request(port, case):
 def run_cases(inst, cases, expect_block, results, label):
     print(f"[{label}] {len(cases)} cases")
     for case in cases:
-        status, _h, _b = request(inst.port, case)
+        try:
+            status, _h, _b = request(inst.port, case)
+        except Exception as exc:
+            results.check(f"{label}: {case['name']}", False, f"request error: {exc}")
+            continue
         want_block = case.get("expect_block", expect_block)
         if "expect_status" in case:
             exp = case["expect_status"]
@@ -216,7 +300,7 @@ def run_cases(inst, cases, expect_block, results, label):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--binary", default=None)
     parser.add_argument("--keep-workdir", default=None)
     args = parser.parse_args()
@@ -265,7 +349,7 @@ def main():
         print("[modes] monitor (core+bots), disabled, invalid mode fail-safe + JSON logging")
         inst.security_log.write_text("", encoding="utf-8")
         inst.set_includes(core_maps + "\n" + bots_maps, core_server + "\n" + bots_server,
-                          'map $host $naab_mode { default "monitor"; }\n', empty_excl)
+                          'map $server_name $naab_mode { default "monitor"; }\n', empty_excl)
         inst.reload()
         s_mon, _, _ = request(inst.port, {
             "method": "GET",
@@ -293,13 +377,13 @@ def main():
                       f"events={mon_events}")
 
         inst.set_includes(core_maps, core_server,
-                          'map $host $naab_mode { default "disabled"; }\n', empty_excl)
+                          'map $server_name $naab_mode { default "disabled"; }\n', empty_excl)
         inst.reload()
         s_dis, _, _ = request(inst.port, {"method": "GET", "path": "/index.html?id=1%20UNION%20SELECT%201"})
         results.check("modes: disabled skips inspection", s_dis == 200, f"got {s_dis}")
 
         inst.set_includes(core_maps, core_server,
-                          'map $host $naab_mode { default "bogus"; }\n', empty_excl)
+                          'map $server_name $naab_mode { default "bogus"; }\n', empty_excl)
         inst.reload()
         s_typo, _, _ = request(inst.port, {"method": "GET", "path": "/?id=1%20UNION%20SELECT%201"})
         results.check("modes: invalid mode fails safe to blocking (403)", s_typo == 403, f"got {s_typo}")
