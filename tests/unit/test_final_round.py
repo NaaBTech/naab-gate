@@ -215,8 +215,8 @@ class InstallerFinalRoundTests(unittest.TestCase):
             self.assertNotEqual((idir / "naab-gate-maps.conf").read_text(),
                                 "stale\n")
             # --force overwrites the customized mode file on reinstall.
-            ng_inst.remove_nginx(conf, apply=True)
             with mock.patch.object(ng_inst, "find_nginx_binary", return_value=None):
+                ng_inst.remove_nginx(conf, apply=True)
                 ng_inst.install_nginx(conf, install_dir=idir, apply=True,
                                       force=True)
             self.assertNotEqual((idir / "naab-gate-mode.conf").read_text(),
