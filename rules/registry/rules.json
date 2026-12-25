@@ -1,13 +1,14 @@
 {
   "product": "NaaB Gate",
-  "registry_version": "1.0.0",
-  "last_reviewed": "2026-12-18",
+  "registry_version": "1.1.1",
+  "last_reviewed": "2026-12-23",
   "notes": [
     "Canonical rule definitions for NaaB Gate. dist/apache files are generated from this registry by scripts/build.py; do not edit generated rule blocks by hand.",
     "Patterns are Apache PCRE (mod_rewrite RewriteCond). Patterns contain no literal space characters and no '#' characters; word separators are expressed with \\s, \\+, %20, %09 etc.",
     "Severity scale: critical > high > medium > low. Confidence scale: high > medium > low. Confidence describes how specific the signature is, not overall protection.",
     "Every rule is opt-out individually with an E-flag capture placed BEFORE the NaaB Gate block, e.g. RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1] (see docs/en/configuration.md). SetEnv is NOT the mechanism: mod_env applies it at fixup time, after per-directory rewrite has already run (verified on Apache 2.4.72).",
-    "Apache mod_rewrite in .htaccess context cannot inspect the request body. No rule in this registry claims body inspection."
+    "Apache mod_rewrite in .htaccess context cannot inspect the request body. No rule in this registry claims body inspection.",
+    "Raw-target rules (QUERY_STRING, THE_REQUEST, HTTP_COOKIE, HTTP_REFERER) are written in decoded form; scripts/build.py expands literal letters (both encoded cases), digits, literal punctuation, \\d/\\w, and positive character classes to also match their single percent-encoded spellings, because PHP decodes the query string once before the application sees it. Negated classes and lookbehinds are not expanded. REQUEST_URI rules match the decoded/normalized path on both editions (Apache %{REQUEST_URI}, Nginx $uri)."
   ],
   "rules": [
     {
@@ -47,7 +48,7 @@
       "category": "path-traversal",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:\\.\\.|%2e%2e|%252e%252e)(?:/|%2f|%5c|%252f|%255c)",
+      "pattern": "(?:^|%2f|%5c|%20|%3d|%26|[^A-Za-z0-9_.])(?:(?:\\.|%2e){2,4}|%252e%252e)(?:/|%2f|%5c|\\x5c|;|%3b|%252f|%255c|$)",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -66,14 +67,26 @@
         "file=../wp-config.php",
         "page=%2e%2e%2f%2e%2e%2fetc%2fpasswd",
         "view=%252e%252e%252fsecret",
-        "file=..%255cwp-config.php"
+        "file=..%255cwp-config.php",
+        "file=.%2e/.%2e/secret.txt",
+        "file=%2e./%2e./secret.txt",
+        "file=..",
+        "file=..;/secret.txt",
+        "file=.../secret.txt",
+        "file=....//secret.txt"
       ],
       "negative_examples": [
         "url=https%3A%2F%2Fexample.com%2Fa%2Fb",
         "dir=images%2F2026",
-        "q=version%202.0..2"
+        "q=version%202.0..2",
+        "file=report..final.pdf",
+        "q=version..2",
+        "s=wait...",
+        "price=100..",
+        "q=hello.../world",
+        "q=wait.../see"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-003",
@@ -81,12 +94,12 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*/]{0,20}\\*/|[^A-Za-z0-9_])union(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d|/\\*[^*/]{0,20}\\*/)+(?:all(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d|/\\*[^*/]{0,20}\\*/)+)?select(?:[^a-zA-Z0-9_]|$)",
+      "pattern": "(?:^|/\\*!\\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|[^A-Za-z0-9_])union(?:\\*/(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()*|(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+|(?=/\\*!)|\\*/)(?:(?:all|distinct)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+)?(?:/\\*!\\d{0,6})?select(?:\\*/)?(?:[^a-zA-Z0-9_]|$)",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
-      "description": "UNION [ALL] SELECT keyword sequence with whitespace, encoded whitespace, or bounded inline SQL comment separators.",
-      "rationale": "UNION-based SQL injection is the most common automated SQLi probe, including /**/-obfuscated forms. The trailing-boundary requirement avoids matching the English phrase 'union selection', and bounded inline comments (max 20 non-*/ chars) avoid backtracking risk.",
+      "description": "UNION [ALL|DISTINCT] SELECT keyword sequence with whitespace, encoded whitespace, bounded inline/conditional SQL comments (up to 1000 non-asterisk chars between asterisks), bounded line comments (-- / # up to 200 chars before the newline), or parenthesis separators. Percent-encoded keyword letters and punctuation (either encoded case, decoded once by PHP) are matched via build-time expansion.",
+      "rationale": "UNION-based SQL injection is the most common automated SQLi probe, including /**/-obfuscated and encoded-comment forms (union%2f%2a%2a%2fselect). The trailing-boundary requirement avoids matching the English phrase 'union selection'. Comment padding beyond 1000 non-asterisk chars between asterisks (line comments beyond 200 chars) is a documented bound: a total-length bound at that size does not compile under PCRE2 when the separator repeats (compiled-pattern size limit, verified against Apache/grep -P), and the segment form keeps worst-case matching linear.",
       "compatibility_notes": "Site search for the literal phrase 'union select' will be blocked; exclude NG-003 only on the search endpoint if that is a real use case (see docs/en/wordpress.md).",
       "false_positive_scenarios": [
         "Full-text search for the phrase 'union select'"
@@ -98,15 +111,31 @@
       "positive_examples": [
         "id=1%20UNION%20SELECT%20password%20FROM%20users",
         "q=x+union+all+select+1,2,3",
-        "id=1/**/UNION/**/SELECT/**/1"
+        "id=1/**/UNION/**/SELECT/**/1",
+        "id=1%20union%20distinct%20select%201",
+        "id=1%20union--%0aselect%201",
+        "id=1/*!50000union*//*!50000select*/1",
+        "id=1%20union%20(select%201)",
+        "id=1%20%75nion%20select%20password%20from%20users",
+        "id=1%20%55nion%20select%201",
+        "id=1+union%2f%2a%2a%2fselect+1",
+        "id=1+union/*padding*padding*/select+1",
+        "id=1+union--%20comment%0aselect+1",
+        "id=1+union%23comment%0aselect+1",
+        "id=1+union(all+select+1",
+        "id=1+union+all(select+1",
+        "id=1+union%28select+1",
+        "id=1/*!50000union*/select+1",
+        "id=1+union/*a*b*c*/select+1"
       ],
       "negative_examples": [
         "q=union+selection+committee",
         "q=reunion+select+committee",
         "q=trade+union+news",
-        "sort=select+name"
+        "sort=select+name",
+        "q=unionselect+committee"
       ],
-      "last_reviewed": "2026-12-22"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-004",
@@ -114,7 +143,7 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:benchmark|sleep|pg_sleep)(?:\\s|%20|%09|%0a|%0b|%0c|%0d|\\+)*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])waitfor(?:\\s|%20|\\+|%09|%0a|%0b|%0c|%0d)+delay(?![A-Za-z0-9_]))",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:/\\*!\\d{0,6})?(?:benchmark|sleep|pg_sleep|get_lock)(?:\\*/)?(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])waitfor(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+delay(?![A-Za-z0-9_]))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -132,14 +161,18 @@
         "id=1%20AND%20BENCHMARK(5000000,Md5(1))",
         "id=1;waitfor%20delay%20'0:0:5'",
         "id=sleep%09(5)",
-        "id=1;waitfor%0adelay%20'0:0:5'"
+        "id=1;waitfor%0adelay%20'0:0:5'",
+        "id=1%20and%20get_lock('x',5)",
+        "id=1%20and%20/*!50000sleep*/(5)",
+        "id=1+and+sleep/*x*y*/(5)",
+        "id=sleep--%20x%0a(5)"
       ],
       "negative_examples": [
         "q=benchmark+results+2026",
         "topic=sleep+training",
         "q=wait+for+delayed+flight"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-005",
@@ -147,7 +180,7 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:information_schema|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])load_file(?:\\s|%20|%09|%0a|%0b|%0c|%0d|\\+)*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])into(?:\\s|%20|\\+|%09|%0a|%0b|%0c|%0d)+(?:outfile|dumpfile)(?![A-Za-z0-9_]))",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])information_schema(?![A-Za-z0-9_])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])load_file(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])into(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+(?:outfile|dumpfile)(?![A-Za-z0-9_]))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -165,13 +198,18 @@
       "positive_examples": [
         "id=1%20UNION%20SELECT%20x%20FROM%20information_schema.tables",
         "q=1%20INTO%20OUTFILE%20'/tmp/x'",
-        "q=load_file%20%281%29"
+        "q=load_file%20%281%29",
+        "id=1%20into/**/outfile%20'/tmp/x'",
+        "q=information%5fschema.tables",
+        "q=into--%20x%0aoutfile+'/tmp/x'"
       ],
       "negative_examples": [
         "q=information+about+schemas",
-        "action=load+file+upload"
+        "action=load+file+upload",
+        "q=my_information_schema_notes",
+        "q=information_schema2+guide"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-006",
@@ -179,12 +217,12 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?![A-Za-z0-9_])(?:\\s|\\+|%20|%09)+(?:\\d+(?:\\s|%20|\\+)*(?:=|%3d)(?:\\s|%20|\\+)*\\d+|(?:'[^']*'?|%27[^%]*(?:%27)?)(?:\\s|%20|\\+)*(?:=|%3d)(?:\\s|%20|\\+)*(?:'[^']*'?|%27[^%]*(?:%27)?))",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and|xor)(?![A-Za-z0-9_])|\\|\\||&&)(?:(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*\\(){0,4}(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|'(?:[^'%]|%(?!27)){0,64}'?)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:<=>|!=|<>|<=|>=|==|=|<|>)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|'(?:[^'%]|%(?!27)){0,64}'?)|(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|'(?:[^'%]|%(?!27)){0,64}'?)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+(?:not(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+)?(?:like(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+|in(?:(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+|(?=\\()))\\(?(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|'(?:[^'%]|%(?!27)){0,64}'?))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
-      "description": "OR/AND followed by a numeric or quoted-string equality tautology such as OR 1=1 or AND 'a'='a'.",
-      "rationale": "Classic authentication-bypass/SQLi payload shape. Requiring the equality structure keeps ordinary prose ('rock and roll', 'this or that') untouched.",
+      "description": "OR/AND/XOR/||/&& followed by a numeric (decimal, signed, hex 0x) or quoted-string comparison tautology such as OR 1=1, OR ((1=1)), OR 1 IN (1), or AND 'a'='a', with whitespace/comment separators and encoded operators.",
+      "rationale": "Classic authentication-bypass/SQLi payload shape, including parenthesized, hex, signed/decimal, XOR and symbolic-operator variants. Requiring the comparison structure keeps ordinary prose ('rock and roll', 'this or that', 'color=red and size=2') untouched; quoted operands may contain %XX spellings but not an encoded quote.",
       "compatibility_notes": "Searches that literally contain 'or 1=1' are vanishingly rare outside security content. Security blogs about SQLi may need a scoped exclusion for their search endpoint.",
       "false_positive_scenarios": [
         "Security-article search for the literal example payload"
@@ -197,14 +235,36 @@
         "user=admin'%20OR%20'1'='1",
         "id=5%20AND%201=%201",
         "id=1%20OR%201%3D1",
-        "user=admin%27%20OR%20%271%27%3D%271"
+        "user=admin%27%20OR%20%271%27%3D%271",
+        "id=1%20or%0a1=1",
+        "id=1%20or/**/1=1",
+        "id=1%20or(1=1)",
+        "id=1%20or%201%20like%201",
+        "id=1%20or%201>0",
+        "id=1+or((1=1))",
+        "id=1+or+1+in(1)",
+        "id=1+or+1!=2",
+        "id=1+or+1<>2",
+        "id=1+or+1<=>1",
+        "id=1+or+0x1=1",
+        "id=1+or+-1=-1",
+        "id=1+or+1.5>1",
+        "id=1+xor+1=1",
+        "id=1||1=1",
+        "id=1%26%261=1",
+        "id=1+or+'a%20b'='a%20b'",
+        "id=1+or--%20x%0a1=1"
       ],
       "negative_examples": [
         "q=fish%20and%20chips",
         "q=this%20or%20that",
-        "filter=score%3D1"
+        "filter=score%3D1",
+        "q=this+or+that",
+        "q=fish+and+chips",
+        "q=fish+and+chips+2026",
+        "filter=color%3dred+and+size%3d2"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-007",
@@ -212,7 +272,7 @@
       "category": "xss",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:<|%3c)\\s*script(?=[\\s>/%+])",
+      "pattern": "(?:<|%3c)(?:\\s|\\+|%20)*script(?=[\\s>/%+])",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -229,13 +289,16 @@
       "positive_examples": [
         "q=%3Cscript%3Ealert(1)%3C/script%3E",
         "name=<script src=x>",
-        "q=<script+src=x>"
+        "q=<script+src=x>",
+        "q=<%73cript>alert(1)</%73cript>",
+        "q=<+script>alert(1)",
+        "q=<%20script>alert(1)"
       ],
       "negative_examples": [
         "q=description+of+subscription+plans",
         "topic=javascript+vs+scripting"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-008",
@@ -243,15 +306,16 @@
       "category": "xss",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "javascript(?:\\s|%20|%09|%0a|%0d)*(?::|%3a)",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])(?:j(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:%09|%0a|%0d|%20|\\s|\\+)*v(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:%09|%0a|%0d|%20|\\s|\\+)*s(?:%09|%0a|%0d|%20|\\s|\\+)*c(?:%09|%0a|%0d|%20|\\s|\\+)*r(?:%09|%0a|%0d|%20|\\s|\\+)*i(?:%09|%0a|%0d|%20|\\s|\\+)*p(?:%09|%0a|%0d|%20|\\s|\\+)*t|v(?:%09|%0a|%0d|%20|\\s|\\+)*b(?:%09|%0a|%0d|%20|\\s|\\+)*s(?:%09|%0a|%0d|%20|\\s|\\+)*c(?:%09|%0a|%0d|%20|\\s|\\+)*r(?:%09|%0a|%0d|%20|\\s|\\+)*i(?:%09|%0a|%0d|%20|\\s|\\+)*p(?:%09|%0a|%0d|%20|\\s|\\+)*t)(?:\\s|%20|%09|%0a|%0d|\\+)*(?::|%3a|&colon;|&\\x230*58;|&\\x23x0*3a;)|(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])d(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:%09|%0a|%0d|%20|\\s|\\+)*t(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:\\s|%20|\\+)*(?::|%3a|&colon;|&\\x230*58;|&\\x23x0*3a;)(?:\\s|%20|\\+)*t(?:%09|%0a|%0d|%20|\\s|\\+)*e(?:%09|%0a|%0d|%20|\\s|\\+)*x(?:%09|%0a|%0d|%20|\\s|\\+)*t(?:/|%2f)h(?:%09|%0a|%0d|%20|\\s|\\+)*t(?:%09|%0a|%0d|%20|\\s|\\+)*m(?:%09|%0a|%0d|%20|\\s|\\+)*l)",
       "severity": "medium",
       "confidence": "medium",
       "default_enabled": true,
-      "description": "javascript: URL scheme (plain or encoded colon) in the query string.",
+      "description": "javascript:/vbscript: URL scheme (tab/LF/CR/space may appear between any letters, as browsers strip them; plain, encoded, or HTML-entity colon) and data:text/html in the query string. A word-character prefix (metadata:) does not match.",
       "rationale": "javascript: URLs in redirect/return parameters are an XSS/open-redirect probe shape. Normal links encode such values and do not carry the scheme in a query parameter.",
       "compatibility_notes": "Documentation search for 'javascript:' may collide; scope an exclusion to the search endpoint.",
       "false_positive_scenarios": [
-        "Search for the literal text 'javascript:'"
+        "Search for the literal text 'javascript:'",
+        "Documentation quoting entity-colon forms such as javascript&colon;"
       ],
       "exclusion_env": "NAAB_GATE_EXCLUDE_NG008",
       "references": [
@@ -260,13 +324,25 @@
       "positive_examples": [
         "return=javascript:alert(1)",
         "next=javascript%3aalert(1)",
-        "next=javascript%09:alert(1)"
+        "next=javascript%09:alert(1)",
+        "next=java%09script:alert(1)",
+        "next=data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+        "next=%6aavascript:alert(1)",
+        "next=jav%09ascript:alert(1)",
+        "next=j%0aa%0dv%09ascript%3aalert(1)",
+        "next=javascript&colon;alert(1)",
+        "next=javascript&%2300058;alert(1)",
+        "next=javascript&%23x003a;alert(1)",
+        "next=vbs%09cript:msgbox(1)"
       ],
       "negative_examples": [
         "q=learn+javascript+basics",
-        "tag=ecmascript"
+        "tag=ecmascript",
+        "q=javascript+void+operator+explained",
+        "q=metadata:text/html+explained",
+        "q=xjavascript:notes"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-009",
@@ -274,12 +350,12 @@
       "category": "xss",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+(?:\\s|%20)*(?:=|%3d)",
+      "pattern": "(?:<|%3c)[^>&;]{0,192}?(?:%20|%09|%0a|%0b|%0c|%0d|[^A-Za-z0-9_.\\-&;])on(?!(?:ly|line|ce|e|set|going|wards?)(?:\\s|%20|%09|\\+|%0c|=|%3d))[a-z]{2,24}(?:\\s|%20|%09|%0a|%0b|%0c|%0d|\\+)*(?:=|%3d)",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
-      "description": "An HTML tag opener followed within 120 chars by an on* event-handler attribute assignment.",
-      "rationale": "SVG/img XSS payloads use onload/onerror handlers. Anchoring to a preceding '<' keeps ordinary 'on=...' parameters (e.g. ?on=1) safe.",
+      "description": "An HTML tag opener followed within 192 chars (not crossing '>', '&' or ';', so a handler in a later query parameter does not match) by an on* event-handler attribute assignment.",
+      "rationale": "SVG/img XSS payloads use onload/onerror handlers. Anchoring to a preceding '<' keeps ordinary 'on=...' parameters safe; the 192-char window is a documented padding bound (attributes padded beyond it are not matched). Encoded handler letters (on%6coad) match via build-time expansion.",
       "compatibility_notes": "HTML-preview/playground tools accepting markup via GET will collide; exclude per location.",
       "false_positive_scenarios": [
         "Online HTML editors accepting code in GET"
@@ -291,13 +367,23 @@
       "positive_examples": [
         "x=%3Cimg%20src=x%20onerror=alert(1)%3E",
         "x=<svg onload=alert(1)>",
-        "x=<img%20src=x%20onerror%3Dalert(1)>"
+        "x=<img%20src=x%20onerror%3Dalert(1)>",
+        "q=<svg%20onerror%09=alert(1)>",
+        "q=<svg%20%6fnload=alert(1)>",
+        "x=<svg+onload+=alert(1)>",
+        "x=<svg%20onload%0c=alert(1)>",
+        "x=<svg%20on%6coad=alert(1)>"
       ],
       "negative_examples": [
         "switch=on&level=3",
-        "q=button+on+click+events"
+        "q=button+on+click+events",
+        "q=<div+data-only=1>",
+        "q=<p+online=1>",
+        "x=<div&onload=alert(1)>",
+        "a=<p&b=onerror=alert(1)>",
+        "x=<div;onload=alert(1)>"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-010",
@@ -305,7 +391,7 @@
       "category": "code-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:(?:\\$|%24)_(?:GET|POST|REQUEST|SERVER|FILES|COOKIE|ENV|SESSION)(?:\\b|\\[|%5b|=)|(?:^|&)(?:globals)(?:=|\\[|%5b))",
+      "pattern": "(?:(?:\\$|%24)_(?:GET|POST|REQUEST|SERVER|FILES|COOKIE|ENV|SESSION)(?:\\b|\\[|%5b|=)|(?:\\$|%24)GLOBALS(?:\\b|\\[|%5b|=)|(?:^|&)(?:globals)(?:=|\\[|%5b))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -322,13 +408,15 @@
       "positive_examples": [
         "x=$_GET[cmd]",
         "x=%24_GET%5Bcmd%5D",
-        "globals=1&x=2"
+        "globals=1&x=2",
+        "x=$GLOBALS[admin]",
+        "x=$%5fGET[cmd]"
       ],
       "negative_examples": [
         "q=global+variables+in+php",
         "price=$5&cur=USD"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-011",
@@ -336,7 +424,7 @@
       "category": "code-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:eval|assert|base64_decode|shell_exec|passthru|proc_open|popen|system|exec|create_function)(?:\\s|%20|%09|%0a|%0b|%0c|%0d|\\+)*(?:\\(|%28)",
+      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|%5c|\\x5c|[^A-Za-z0-9_])(?:eval|assert|base64_decode|shell_exec|passthru|proc_open|popen|system|exec|create_function|call_user_func|phpinfo|file_put_contents|move_uploaded_file|unserialize)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:\\(|%28)",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -353,14 +441,19 @@
       "positive_examples": [
         "cmd=eval($_GET[x])",
         "a=shell_exec%28id%29",
-        "x=eval%20%281%29"
+        "x=eval%20%281%29",
+        "cmd=system/**/(id)",
+        "cmd=%5csystem(id)",
+        "x=call_user_func('system','id')",
+        "cmd=%73ystem(id)",
+        "cmd=system--%20x%0a(id)"
       ],
       "negative_examples": [
         "q=system+design+interview",
         "topic=executive+summary",
         "q=assert+your+rights"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-012",
@@ -368,11 +461,11 @@
       "category": "file-inclusion",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:php(?:\\s|%20)*(?::|%3a)(?:/|%2f|%5c)+filter\\b|expect(?:\\s|%20)*(?::|%3a)(?:/|%2f|%5c)+)",
+      "pattern": "(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])(?:(?:php|phar|zip|glob|expect)(?:\\s|%20|\\+)*(?::|%3a)(?:/|%2f|%5c)+|data(?:\\s|%20|\\+)*(?::|%3a)(?:(?:/|%2f|%5c)+|(?=[a-z]+(?:/|%2f|,|%2c)|;|%3b|,|%2c|&|%26|$)))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
-      "description": "php://filter or expect:// stream-wrapper syntax in the query string.",
+      "description": "PHP stream-wrapper probes (php://, phar://, zip://, glob://, expect://) and data: URIs (data://, data:text/plain;base64,..., data:,...) in the query string.",
       "rationale": "php://filter/convert.base64-encode is the standard LFI source-disclosure payload; expect:// is a command-execution wrapper. Normal URLs do not contain php:// or expect:// schemes.",
       "compatibility_notes": "Apps passing a php:// URL in a parameter are by-definition invoking the wrapper; there is no legitimate external use case on a public endpoint.",
       "false_positive_scenarios": [],
@@ -382,13 +475,21 @@
       ],
       "positive_examples": [
         "file=php://filter/convert.base64-encode/resource=config",
-        "x=expect://id"
+        "x=expect://id",
+        "file=phar://uploads/x.phar/shell",
+        "file=data://text/plain;base64,PD9waHA=",
+        "file=ph%70://filter/convert.base64-encode/resource=config",
+        "file=data:text/plain;base64,PD9waHA=",
+        "file=data:,hello",
+        "file=data:;base64,PD9waHA="
       ],
       "negative_examples": [
         "q=php+tutorial",
-        "compiler=expectation"
+        "compiler=expectation",
+        "q=metadata:text/plain+notes",
+        "q=data+modeling"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-013",
@@ -396,7 +497,7 @@
       "category": "file-disclosure",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:etc(?:/|%2f)(?:passwd|shadow|hosts)|boot\\.ini|win\\.ini|wp-config\\.php|(?:^|[=&/]|%2f|%5c|\\x5c)\\.env(?!\\.(?:example|sample|template)(?:$|[=&/]))(?:\\.[\\w-]+)*(?=$|[=&/]))",
+      "pattern": "(?:(?:^|%2f|%5c|%20|[^A-Za-z0-9_])etc(?:/|%2f)+(?:\\.?(?:/|%2f))?(?:passwd|shadow|hosts)(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_-])boot\\.ini(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_-])win\\.ini(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_])wp-config\\.php(?![A-Za-z0-9_])|(?:^|[=&/]|%2f|%5c|\\x5c)\\.(?:envrc(?=$|[=&/])|env(?!(?:\\.[\\w-]+)*?\\.(?:example|sample|template)(?:\\.(?:txt|md|rst|dist|json|ya?ml|toml))?(?:$|[=&/]))(?:\\.[\\w-]+)*~?(?=$|[=&/])))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -415,16 +516,29 @@
         "x=..%2f..%2fwp-config.php",
         "a=1&.env=2",
         "f=.env.local",
-        "f=.env.example.secret"
+        "f=.env.example.secret",
+        "file=/etc//passwd",
+        "file=/etc/./passwd",
+        "file=%65tc/passwd",
+        "file=.envrc",
+        "f=.env.example.local",
+        "f=etc/passwd.txt"
       ],
       "negative_examples": [
         "q=environment+variables",
         "page=win%27s+ini+settings",
         "f=.env.example",
         "f=my.env",
-        "f=foo.env.local"
+        "f=foo.env.local",
+        "file=.env.example.txt",
+        "page=darwin.ini+guide",
+        "page=reboot.ini+notes",
+        "f=.env.production.example",
+        "f=.env.example.json",
+        "f=etc/hostsfile+guide",
+        "f=xwp-config.php+notes"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-014",
@@ -491,12 +605,12 @@
       "category": "path-traversal",
       "module": "core",
       "target": "THE_REQUEST",
-      "pattern": "(?:\\.\\.(?:/|\\x5c)|%252e%252e(?:%252f|%255c|/)|%c0%ae%c0%ae%c0%af)",
+      "pattern": "(?:^|%2f|%5c|%20|%3d|%26|[^A-Za-z0-9_.])(?:(?:\\.|%2e){2,4}(?:/|%2f|%5c|\\x5c|;|%3b)|%252e%252e(?:%252f|%255c|/)|%c0%ae%c0%ae%c0%af)",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
       "description": "Literal ../ or ..\\, double-encoded traversal, or overlong UTF-8 dot segment in the raw request line (THE_REQUEST).",
-      "rationale": "Single-encoded traversal (%2e%2e%2f) is normalized (and on Apache 2.4.72 rejected with 404) by core before per-directory rewrite runs — verified empirically — so it cannot be matched there and does not need to be. What reliably reaches the rewrite phase is: literal ../ spellings (which some downstream handlers do not normalize), double-encoded spellings (%252e%252e%252f, a double-decode trap for downstream layers), and overlong UTF-8. THE_REQUEST is the vantage point that preserves all three.",
+      "rationale": "Single-encoded traversal (%2e%2e%2f) is normalized (and on Apache 2.4.72 rejected with 404) by core before per-directory rewrite runs — verified empirically — so it cannot be matched there and does not need to be. What reliably reaches the rewrite phase is: literal ../ spellings (which some downstream handlers do not normalize), double-encoded spellings (%252e%252e%252f, a double-decode trap for downstream layers), and overlong UTF-8. THE_REQUEST is the vantage point that preserves all three. A leading /../ is rejected by Apache core (400) before rewrite on 2.4.58, so it is not listed as a positive example.",
       "compatibility_notes": "THE_REQUEST also contains the query string, so a traversal spelling inside a query value matches here as well as NG-002; both rules describe the same probe from two vantage points. Legitimate routes containing a literal '..' path segment are nonexistent in practice (clients and Apache normalize them).",
       "false_positive_scenarios": [],
       "exclusion_env": "NAAB_GATE_EXCLUDE_NG016",
@@ -507,28 +621,35 @@
         "/static/../config.php",
         "/x/%252e%252e%252fsecret",
         "/x/%252e%252e%255csecret",
-        "/%c0%ae%c0%ae%c0%afetc/passwd"
+        "/%c0%ae%c0%ae%c0%afetc/passwd",
+        "/..;/secret",
+        "/.../secret",
+        "/....//secret",
+        "/x/..%5csecret"
       ],
       "negative_examples": [
         "/static/report..final.pdf",
         "/docs/section..2/intro",
-        "/a/b"
+        "/a/b",
+        "/blog/hello.../world",
+        "/?s=wait.../see",
+        "/?price=100../x"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-017",
-      "name": "Encoded angle brackets in request line",
+      "name": "Encoded angle brackets in request path",
       "category": "malformed-request",
       "module": "core",
       "target": "THE_REQUEST",
-      "pattern": "(?:%3c|%3e)",
+      "pattern": "^(?:\\S+\\s)?[^?\\s]*(?:%3c|%3e|%c0%bc|%c0%be|%u003c|%u003e)",
       "severity": "medium",
       "confidence": "medium",
       "default_enabled": true,
       "description": "Percent-encoded '<' or '>' in the raw request line (URI path). Verified per-side: both %3C-only and %3E-only spellings are covered.",
       "rationale": "Encoded angle brackets in a path are markup probes; legitimate hosted filenames containing '<' or '>' are effectively nonexistent. Target is THE_REQUEST (raw request line), not REQUEST_URI: on Apache 2.4.68/2.4.72, REQUEST_URI normalization decodes %3E before per-directory rewrite conditions run, so a %3E-only path (/x/%3E) escapes a REQUEST_URI rule (404) while %3C still matches — independently verified with focused probes. THE_REQUEST preserves both spellings. Raw backslash is covered separately by NG-029 for the same normalization reason.",
-      "compatibility_notes": "THE_REQUEST includes the query string, so an encoded angle bracket anywhere in the request line matches (a search for the literal '<' character in GET will be blocked — scope-exclude NG-017 on that endpoint if that is a real use case). Applications echoing user text in path segments must percent-encode at the application layer (browsers already do).",
+      "compatibility_notes": "Only the request PATH is inspected (the pattern stops at '?'), so an encoded angle bracket in a query value (/?s=I+%3C3+you) does not match. A path that legitimately carries %3C/%3E (rare; usually a slugified title gone wrong) needs a scoped exclusion for that route. Overlong %c0%bc/%c0%be and legacy %u003c/%u003e spellings are also matched where they reach the rules; Apache core may reject them with 400 before rewrite, which is equally protective.",
       "false_positive_scenarios": [],
       "exclusion_env": "NAAB_GATE_EXCLUDE_NG017",
       "references": [
@@ -541,9 +662,11 @@
       ],
       "negative_examples": [
         "/files/caf%C3%A9-menu.pdf",
-        "/team/jos%C3%A9"
+        "/team/jos%C3%A9",
+        "/?s=I+%3C3+you",
+        "/shop/?filter=price%3C100"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-018",
@@ -551,7 +674,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:^|/)\\.env(?!\\.(?:example|sample|template)(?:/|\\?|$))(?:\\.[\\w-]+)*(?:/|\\?|$)",
+      "pattern": "(?:^|/)\\.(?:envrc|env(?!(?:\\.[\\w-]+)*?\\.(?:example|sample|template)(?:\\.(?:txt|md|rst|dist|json|ya?ml|toml))?(?:/|\\?|;|$))(?:\\.[\\w-]+)*~?)(?:/|\\?|;|\\x5c|\\.{0,2}$)",
       "severity": "critical",
       "confidence": "high",
       "default_enabled": true,
@@ -567,14 +690,25 @@
         "/.env",
         "/app/.env.local",
         "/.env?x=1",
-        "/.env.example.secret"
+        "/.env.example.secret",
+        "/.envrc",
+        "/.env~",
+        "/.env.",
+        "/.env.example.local",
+        "/.env;jsessionid=1",
+        "/.env.."
       ],
       "negative_examples": [
         "/.env.example",
         "/blog/environment-setup",
-        "/docs/.envrc-guide"
+        "/docs/.envrc-guide",
+        "/.env.example.txt",
+        "/.env.example.md",
+        "/.env.production.example",
+        "/.env.example.json",
+        "/.env.local.example"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-019",
@@ -582,7 +716,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:^|/)\\.(?:git|svn|hg)(?:/|\\?|$)",
+      "pattern": "(?:(?:^|/)\\.(?:git|svn|hg)(?:/|\\?|;|\\x5c|$)|(?:^|/)\\.git-credentials(?:/|\\?|;|\\x5c|$))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -598,14 +732,16 @@
       ],
       "positive_examples": [
         "/.git/config",
-        "/repo/.svn/entries"
+        "/repo/.svn/entries",
+        "/.git-credentials",
+        "/.git;foo/config"
       ],
       "negative_examples": [
         "/.gitignore",
         "/blog/git-workflows",
         "/assets/github.svg"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-020",
@@ -613,7 +749,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:^|/)\\.ht(?:access|passwd)(?:/|\\?|$)",
+      "pattern": "(?:^|/)\\.ht(?:access|passwd)(?:/|\\?|;|\\x5c|\\.{0,2}$)",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -627,13 +763,14 @@
       ],
       "positive_examples": [
         "/.htaccess",
-        "/sub/.htpasswd?x=1"
+        "/sub/.htpasswd?x=1",
+        "/.htaccess;foo"
       ],
       "negative_examples": [
         "/docs/htaccess-guide",
         "/assets/htaccess.png"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-021",
@@ -641,15 +778,16 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:\\.(?:sql|bak|old|orig)(?:\\.[\\w]+)?(?:/|\\?|$)|(?:^|/)(?=[^/]*\\.(?:zip|tar|tgz|7z|rar|gz)(?:/|\\?|$))[^/]*(?:backup|dump|database))",
+      "pattern": "(?:\\.(?:sql|bak|old|orig|save|swp)(?:\\.[\\w]+)?~?(?:/|\\?|;|\\x5c|\\.{0,2}$)|(?:^|/)[^/]*?(?:backup|dump|database)(?:[-_.](?:\\d[\\w.-]*|final|full|complete|latest))?\\.(?:zip|tar(?:\\.(?:gz|bz2|xz|zst))?|tgz|7z|rar|gz|bz2|xz|zst)(?:/|\\?|;|\\x5c|$))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
-      "description": ".sql/.bak/.old/.orig files (with optional extra extension) and backup/dump/database-named archives.",
-      "rationale": "Database dumps and editor backups left in the web root are a leading disclosure class. Generic .zip downloads are NOT blocked — only archive names indicating backup/dump/database contents, plus unmistakable dump/backup suffixes.",
+      "description": ".sql/.bak/.old/.orig/.save/.swp files (with optional extra extension) and backup/dump/database-named archives (keyword as the final name component, optionally followed by a date/number/final/full suffix). Generic .tar.xz/.bz2/.zst downloads are not blocked on extension alone.",
+      "rationale": "Database dumps and editor backups left in the web root are a leading disclosure class. Generic archive downloads are NOT blocked, and neither are product names that merely start with a keyword (backup-plugin.zip, database-exporter.zip, dump-truck-manual.zip): the keyword must end the archive name (site-backup-2026.tar.gz, database-backup.zip).",
       "compatibility_notes": "Sites that intentionally publish a downloadable 'database-backup.zip' product file need a scoped exclusion. Company sites with pages named backup-* are unaffected (extension + archive-name both required where applicable).",
       "false_positive_scenarios": [
-        "Intentionally public backup-product downloads"
+        "Intentionally public backup-product downloads",
+        "Public archives literally named e.g. database-backup.zip or backup-2026.zip"
       ],
       "exclusion_env": "NAAB_GATE_EXCLUDE_NG021",
       "references": [
@@ -659,14 +797,29 @@
         "/backup.sql",
         "/db/dump.zip",
         "/backup.tar.gz",
-        "/config.php.bak"
+        "/config.php.bak",
+        "/backup.tar.bz2",
+        "/config.php.save",
+        "/.wp-config.php.swp",
+        "/backup.sql~",
+        "/site-backup-2026.tar.gz",
+        "/database-backup.zip",
+        "/backup-full.zip",
+        "/full-backup.tar.xz",
+        "/dump-2026.zip"
       ],
       "negative_examples": [
         "/downloads/release-1.2.zip",
         "/blog/backup-strategy-tips",
-        "/docs/database-guide.pdf"
+        "/docs/database-guide.pdf",
+        "/downloads/app.tar.xz",
+        "/downloads/app.tar.bz2",
+        "/downloads/backup-plugin.zip",
+        "/downloads/database-exporter.zip",
+        "/downloads/dump-truck-manual.zip",
+        "/backup/release-1.0.zip"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-022",
@@ -674,7 +827,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:\\.(?:ini|inc|cfg|conf)(?:/|\\?|$)|(?:^|/)wp-config\\.php(?:\\.[\\w]+|~)?(?:/|\\?|$))",
+      "pattern": "(?:\\.(?:ini|inc|cfg|conf)(?:/|\\?|;|\\x5c|\\.{0,2}$)|(?:^|/)wp-config\\.php(?:\\.[\\w]+|~)?(?:/|\\?|;|\\x5c|$)|(?:^|/)(?:debug\\.log|error_log)(?:/|\\?|;|\\x5c|$)|(?:^|/)[^/]*\\.php\\.(?:save|swp|txt)(?:/|\\?|;|\\x5c|$))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -692,14 +845,18 @@
         "/php.ini",
         "/includes/config.inc",
         "/wp-config.php.bak",
-        "/wp-config.php~"
+        "/wp-config.php~",
+        "/wp-content/debug.log",
+        "/error_log",
+        "/config.php.txt",
+        "/php.ini;foo"
       ],
       "negative_examples": [
         "/api/openapi.yaml",
         "/docs/configuration",
         "/wp-config-notes.txt"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-023",
@@ -707,7 +864,7 @@
       "category": "information-disclosure",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:^|/)phpinfo\\.(?:php[0-9]?|phtml)(?:/|\\?|$)",
+      "pattern": "(?:^|/)phpinfo\\.(?:php[0-9]?|phtml)(?:/|\\?|;|\\x5c|\\.{0,2}$)",
       "severity": "medium",
       "confidence": "high",
       "default_enabled": true,
@@ -723,13 +880,14 @@
         "/phpinfo.php",
         "/phpinfo.php7",
         "/phpinfo.php8",
-        "/tools/phpinfo.php?x=1"
+        "/tools/phpinfo.php?x=1",
+        "/phpinfo.php;foo"
       ],
       "negative_examples": [
         "/blog/phpinfo-function-guide",
         "/docs/php-info.pdf"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-024",
@@ -828,7 +986,7 @@
       "category": "injection-signature",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*/]{0,20}\\*/|[^A-Za-z0-9_])union(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d|/\\*[^*/]{0,20}\\*/)+(?:all(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d|/\\*[^*/]{0,20}\\*/)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])on[a-z]+(?:\\s|%20)*(?:=|%3d)|(?:<|%3c)\\s*script(?=[\\s>/%+]))",
+      "pattern": "(?:(?:^|/\\*!\\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|[^A-Za-z0-9_])union(?:\\*/(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()*|(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+|(?=/\\*!)|\\*/)(?:(?:all|distinct)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+)?(?:/\\*!\\d{0,6})?select(?:\\*/)?(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>&;]{0,192}?(?:%20|%09|%0a|%0b|%0c|%0d|[^A-Za-z0-9_.\\-&;])on(?!(?:ly|line|ce|e|set|going|wards?)(?:\\s|%20|%09|\\+|%0c|=|%3d))[a-z]{2,24}(?:\\s|%20|%09|%0a|%0b|%0c|%0d|\\+)*(?:=|%3d)|(?:<|%3c)(?:\\s|\\+|%20)*script(?=[\\s>/%+]))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -847,14 +1005,19 @@
         "/item/1%20UNION%20SELECT%201",
         "/item/1%20UNION%09SELECT%201",
         "/page/<SCRIPT>alert(1)</SCRIPT>",
-        "/page/%3Csvg%20onload=x%3E"
+        "/page/%3Csvg%20onload=x%3E",
+        "/item/1%20union%20distinct%20select%201",
+        "/item/1+union/*x*/select+1",
+        "/page/<svg+onload+=x>",
+        "/item/1+union(all+select+1"
       ],
       "negative_examples": [
         "/blog/union-selection-news",
         "/blog/reunion%20select%20guide",
-        "/products/javascript-design-patterns"
+        "/products/javascript-design-patterns",
+        "/blog/hello.../world"
       ],
-      "last_reviewed": "2026-12-18",
+      "last_reviewed": "2026-12-23",
       "apache_match": "rule_pattern"
     },
     {
@@ -863,7 +1026,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:(?:^|/)(?:bin|sbin)/(?:bash|sh|cmd|powershell|perl|python)(?:/|\\?|$)|(?:^|/)etc/(?:passwd|shadow)(?:/|\\?|$))",
+      "pattern": "(?:(?:^|/)(?:bin|sbin)/(?:bash|sh|cmd|powershell|perl|python)(?:\\.exe)?(?:/|\\?|;|\\x5c|$)|(?:^|/)etc/(?:passwd|shadow)(?:/|\\?|;|\\x5c|$))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -880,30 +1043,33 @@
       "positive_examples": [
         "/bin/bash",
         "/bin/cmd",
-        "/etc/shadow"
+        "/etc/shadow",
+        "/bin/bash.exe",
+        "/etc/passwd;foo",
+        "/bin/bash;foo"
       ],
       "negative_examples": [
         "/binoculars-guide",
         "/products/shampoo-bar",
         "/etcetera"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-029",
-      "name": "Raw backslash in request line",
+      "name": "Raw backslash in request path",
       "category": "malformed-request",
       "module": "core",
       "target": "THE_REQUEST",
-      "pattern": "\\x5c",
+      "pattern": "^(?:\\S+\\s)?[^?\\s]*\\x5c",
       "severity": "medium",
       "confidence": "medium",
       "default_enabled": true,
       "description": "A raw backslash character anywhere in the raw request line (method, URI, query).",
       "rationale": "Backslash is a Windows path separator and a classic traversal spelling (..\\). Apache normalizes it away in REQUEST_URI on Windows builds (verified 2.4.72), so the raw request line is the reliable vantage point. Legitimate URLs never contain a raw backslash; browsers percent-encode or drop it. The pattern is written as \\x5c because a bare backslash pattern is mangled by Apache config tokenization (verified: '\\\\' in the file does not match, '\\x5c' does).",
-      "compatibility_notes": "APIs using backslash-separated pseudo-paths in query values (non-standard) need a scoped exclusion.",
+      "compatibility_notes": "Only the request PATH is inspected (the pattern stops at '?'), so backslash values inside query parameters (/?q=C:\\Users) do not match. A route that legitimately carries a raw or %5c-encoded backslash in the path (non-standard) needs a scoped exclusion.",
       "false_positive_scenarios": [
-        "Windows-path values passed raw in query parameters (app should encode them)"
+        "Routes legitimately carrying a backslash in the path segment"
       ],
       "exclusion_env": "NAAB_GATE_EXCLUDE_NG029",
       "references": [
@@ -911,13 +1077,67 @@
       ],
       "positive_examples": [
         "/files/a\\b.txt",
-        "/?f=..\\secret"
+        "/..\\secret",
+        "/files/a%5cb.txt"
       ],
       "negative_examples": [
         "/files/report-final.pdf",
-        "/?q=hello%20world"
+        "/?q=hello%20world",
+        "/?q=C:\\Users\\docs",
+        "/?s=\\frac{1}{2}"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
+    },
+    {
+      "id": "NG-030",
+      "name": "Shell command injection sequence in query string",
+      "category": "command-injection",
+      "module": "core",
+      "target": "QUERY_STRING",
+      "pattern": "(?:\\|\\||;|%3b|\\||%7c|&&|%26%26|%26|`|%60|\\$\\(|%24%28|%0a|%0d)(?:\\s|\\+|%20|%09)*(?:\\(|\\{)?(?:(?:/|%2f)(?:usr(?:/|%2f))?(?:bin|sbin)(?:/|%2f)|\\.\\.?(?:/|%2f))?(?:\\(|\\{)?(?:printenv|hostname|whoami|base64|openssl|nslookup|powershell|chmod|uname|python|perl|bash|echo|find|grep|head|tail|ping|curl|wget|node|ruby|zsh|dash|awk|sed|dig|env|pwd|cat|php|cmd|eval|exec|id|ls|nc|sh|ps|rm)(?=$|[^A-Za-z0-9_=])",
+      "severity": "high",
+      "confidence": "medium",
+      "default_enabled": true,
+      "description": "Shell metacharacter (; | || && single encoded & %26, backtick, $(), or encoded/newline forms) followed by an optional parenthesis/brace or path prefix (/bin/, /usr/bin/, ./) and a common shell command name in the query string.",
+      "rationale": "GET-parameter shell sinks (ping/traceroute/diagnostic plugins) are a classic WordPress plugin flaw class. Requiring a command word directly after the metacharacter keeps pipe-filter values (filter_color=red|blue, dog|cat) and semicolon parameter separators from matching; the trailing boundary excludes parameter names such as ;cat=3 or ;echo=hi. Note the command list includes everyday words (env, echo, find, head, tail, ps, dig, eval, exec), so search text quoting shell snippets will match.",
+      "compatibility_notes": "Code-search endpoints quoting shell snippets (e.g. ';cat file') will match; exclude NG-030 only on that endpoint via the E-flag capture (see docs/en/configuration.md).",
+      "false_positive_scenarios": [
+        "Search or documentation pages quoting shell command snippets in the query string",
+        "Pipe/semicolon lists whose item is a command word (dog|cat, sort|head, ;env as a filter value)"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG030",
+      "references": [
+        "https://owasp.org/www-community/attacks/Command_Injection"
+      ],
+      "positive_examples": [
+        "ping=127.0.0.1|whoami",
+        "x=1;id",
+        "x=%7cwhoami",
+        "host=a&&cat%20/etc/passwd",
+        "x=$(id)",
+        "x=1;/bin/id",
+        "x=1|/usr/bin/env",
+        "x=1;./id",
+        "x=1%26env",
+        "x=1;env",
+        "x=1;(id)",
+        "x=1;{id;}",
+        "host=a|printenv",
+        "x=1;find+/+-name+passwd",
+        "x=1||whoami",
+        "x=%7cbase64+/etc/passwd"
+      ],
+      "negative_examples": [
+        "filter_color=red|blue",
+        "cat=3;dog=4",
+        "q=identity+theft",
+        "sort=name;order=asc",
+        "sort=name|title",
+        "q=hello;world",
+        "x=1;echo=hi",
+        "filter=size|large"
+      ],
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-101",
@@ -925,7 +1145,7 @@
       "category": "optional-bot",
       "module": "bots",
       "target": "HTTP_USER_AGENT",
-      "pattern": "(?:sqlmap|nikto|dirbuster|w3af|masscan|zgrab|nuclei|openvas|nessus|hydra|havij|whatweb)",
+      "pattern": "(?<![A-Za-z0-9])(?:sqlmap|nikto|dirbuster|w3af|masscan|zgrab|nuclei|openvas|nessus|hydra|havij|whatweb)(?![A-Za-z0-9])",
       "severity": "low",
       "confidence": "medium",
       "default_enabled": false,
@@ -941,14 +1161,18 @@
       ],
       "positive_examples": [
         "sqlmap/1.8#stable",
-        "Mozilla/5.0 Nikto/2.5.0"
+        "Mozilla/5.0 Nikto/2.5.0",
+        "sqlmap/1.0",
+        "Hydra-Scanner/1.0"
       ],
       "negative_examples": [
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
         "curl/8.5.0",
-        "python-requests/2.31"
+        "python-requests/2.31",
+        "HydraBrowser/2.0",
+        "Mozilla/5.0 MyNiktoReader/1.0"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     },
     {
       "id": "NG-102",
@@ -983,7 +1207,7 @@
       "category": "optional-bot",
       "module": "bots",
       "target": "HTTP_REFERER",
-      "pattern": "(?:%00|%0d%0a|(?:<|%3c)\\s*script(?=[\\s>/%+])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])union(?:\\s|\\+|%20)+(?:all(?:\\s|\\+|%20)+)?select(?:[^a-zA-Z0-9_]|$))",
+      "pattern": "(?:%00|%0d%0a|(?:<|%3c)(?:\\s|\\+|%20)*script(?=[\\s>/%+])|(?:^|/\\*!\\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|[^A-Za-z0-9_])union(?:\\*/(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()*|(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+|(?=/\\*!)|\\*/)(?:(?:all|distinct)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+)?(?:/\\*!\\d{0,6})?select(?:\\*/)?(?:[^a-zA-Z0-9_]|$))",
       "severity": "low",
       "confidence": "low",
       "default_enabled": false,
@@ -999,14 +1223,15 @@
       ],
       "positive_examples": [
         "https://example.invalid/?x=%3Cscript%3E",
-        "https://a.example/union%20select%201"
+        "https://a.example/union%20select%201",
+        "https://a.example/?x=1+union/*x*/select+1"
       ],
       "negative_examples": [
         "https://www.google.com/",
         "https://example.com/blog/union-selection",
         "https://example.com/blog/reunion%20select"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-23"
     }
   ]
 }

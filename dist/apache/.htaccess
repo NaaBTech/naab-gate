@@ -1,4 +1,4 @@
-# BEGIN NAAB GATE 1.0.0 [CORE]
+# BEGIN NAAB GATE 1.1.1 [CORE]
 # NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech
 # Stop malicious requests before they reach your application.
 # Requirements: Apache 2.4, mod_rewrite, .htaccess enabled (AllowOverride).
@@ -33,209 +33,216 @@ RewriteCond %{ENV:NAAB_GATE_DISABLE} ^1$ [OR]
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_DISABLE} ^1$ [OR]
 RewriteCond %{ENV:NAAB_GATE_MODE} ^disabled$ [NC,OR]
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_MODE} ^disabled$ [NC]
-RewriteRule .* - [E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled,S=31]
+RewriteRule .* - [E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled,S=32]
 
 # NG-001 Null byte or CRLF sequence in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG001} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG001} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} (?:%00|%0d%0a|%0a%0d) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-001,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:malformed-request,S=28]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-001,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:malformed-request,S=29]
 
 # NG-002 Path traversal sequence in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG002} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG002} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:\.\.|%2e%2e|%252e%252e)(?:/|%2f|%5c|%252f|%255c) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-002,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:path-traversal,S=27]
+RewriteCond %{QUERY_STRING} (?:^|%2f|%5c|%20|%3d|%26|[^A-Za-z0-9_.])(?:(?:\.|%2e){2,4}|%25(?:2|%32)(?:e|%65|%45)%25(?:2|%32)(?:e|%65|%45))(?:/|%2f|%5c|(?:\x5c|%5c)|;|%3b|%25(?:2|%32)(?:f|%66|%46)|%25(?:5|%35)(?:c|%63|%43)|$) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-002,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:path-traversal,S=28]
 
 # NG-003 UNION SELECT in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG003} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG003} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0b|%0c|%0d|\+|/\*[^*/]{0,20}\*/|[^A-Za-z0-9_])union(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d|/\*[^*/]{0,20}\*/)+(?:all(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d|/\*[^*/]{0,20}\*/)+)?select(?:[^a-zA-Z0-9_]|$) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-003,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sql-injection,S=26]
+RewriteCond %{QUERY_STRING} (?:^|(?:/|%2f)(?:\*|%2a)(?:!|%21)(?:[0-9]|%3[0-9]){0,6}|%20|%09|%0a|%0b|%0c|%0d|\+|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|[^A-Za-z0-9_])(?:u|%75|%55)(?:n|%6e|%4e)(?:i|%69|%49)(?:o|%6f|%4f)(?:n|%6e|%4e)(?:(?:\*|%2a)(?:/|%2f)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d)))|(?:\(|%28))*|(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d)))|(?:\(|%28))+|(?=(?:/|%2f)(?:\*|%2a)(?:!|%21))|(?:\*|%2a)(?:/|%2f))(?:(?:(?:a|%61|%41)(?:l|%6c|%4c)(?:l|%6c|%4c)|(?:d|%64|%44)(?:i|%69|%49)(?:s|%73|%53)(?:t|%74|%54)(?:i|%69|%49)(?:n|%6e|%4e)(?:c|%63|%43)(?:t|%74|%54))(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d)))|(?:\(|%28))+)?(?:(?:/|%2f)(?:\*|%2a)(?:!|%21)(?:[0-9]|%3[0-9]){0,6})?(?:s|%73|%53)(?:e|%65|%45)(?:l|%6c|%4c)(?:e|%65|%45)(?:c|%63|%43)(?:t|%74|%54)(?:(?:\*|%2a)(?:/|%2f))?(?:[^a-zA-Z0-9_]|$) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-003,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sql-injection,S=27]
 
 # NG-004 SQL time-based delay functions in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG004} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG004} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:benchmark|sleep|pg_sleep)(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])waitfor(?:\s|%20|\+|%09|%0a|%0b|%0c|%0d)+delay(?![A-Za-z0-9_])) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-004,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sql-injection,S=25]
+RewriteCond %{QUERY_STRING} (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:(?:/|%2f)(?:\*|%2a)(?:!|%21)(?:[0-9]|%3[0-9]){0,6})?(?:(?:b|%62|%42)(?:e|%65|%45)(?:n|%6e|%4e)(?:c|%63|%43)(?:h|%68|%48)(?:m|%6d|%4d)(?:a|%61|%41)(?:r|%72|%52)(?:k|%6b|%4b)|(?:s|%73|%53)(?:l|%6c|%4c)(?:e|%65|%45)(?:e|%65|%45)(?:p|%70|%50)|(?:p|%70|%50)(?:g|%67|%47)(?:_|%5f)(?:s|%73|%53)(?:l|%6c|%4c)(?:e|%65|%45)(?:e|%65|%45)(?:p|%70|%50)|(?:g|%67|%47)(?:e|%65|%45)(?:t|%74|%54)(?:_|%5f)(?:l|%6c|%4c)(?:o|%6f|%4f)(?:c|%63|%43)(?:k|%6b|%4b))(?:(?:\*|%2a)(?:/|%2f))?(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:w|%77|%57)(?:a|%61|%41)(?:i|%69|%49)(?:t|%74|%54)(?:f|%66|%46)(?:o|%6f|%4f)(?:r|%72|%52)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))+(?:d|%64|%44)(?:e|%65|%45)(?:l|%6c|%4c)(?:a|%61|%41)(?:y|%79|%59)(?!(?:[A-Za-z0-9_]|%(?:3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA])))) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-004,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sql-injection,S=26]
 
 # NG-005 SQL schema and file-exfiltration references in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG005} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG005} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:information_schema|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])load_file(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])into(?:\s|%20|\+|%09|%0a|%0b|%0c|%0d)+(?:outfile|dumpfile)(?![A-Za-z0-9_])) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-005,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sql-injection,S=24]
+RewriteCond %{QUERY_STRING} (?:(?:^|%20|%09|%0a|%0d|\+|[^A-Za-z0-9_])(?:i|%69|%49)(?:n|%6e|%4e)(?:f|%66|%46)(?:o|%6f|%4f)(?:r|%72|%52)(?:m|%6d|%4d)(?:a|%61|%41)(?:t|%74|%54)(?:i|%69|%49)(?:o|%6f|%4f)(?:n|%6e|%4e)(?:_|%5f)(?:s|%73|%53)(?:c|%63|%43)(?:h|%68|%48)(?:e|%65|%45)(?:m|%6d|%4d)(?:a|%61|%41)(?!(?:[A-Za-z0-9_]|%(?:3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA])))|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:l|%6c|%4c)(?:o|%6f|%4f)(?:a|%61|%41)(?:d|%64|%44)(?:_|%5f)(?:f|%66|%46)(?:i|%69|%49)(?:l|%6c|%4c)(?:e|%65|%45)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))*(?:\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:i|%69|%49)(?:n|%6e|%4e)(?:t|%74|%54)(?:o|%6f|%4f)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))+(?:(?:o|%6f|%4f)(?:u|%75|%55)(?:t|%74|%54)(?:f|%66|%46)(?:i|%69|%49)(?:l|%6c|%4c)(?:e|%65|%45)|(?:d|%64|%44)(?:u|%75|%55)(?:m|%6d|%4d)(?:p|%70|%50)(?:f|%66|%46)(?:i|%69|%49)(?:l|%6c|%4c)(?:e|%65|%45))(?!(?:[A-Za-z0-9_]|%(?:3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA])))) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-005,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sql-injection,S=25]
 
 # NG-006 Boolean tautology injection in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG006} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG006} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:or|and)(?![A-Za-z0-9_])(?:\s|\+|%20|%09)+(?:\d+(?:\s|%20|\+)*(?:=|%3d)(?:\s|%20|\+)*\d+|(?:'[^']*'?|%27[^%]*(?:%27)?)(?:\s|%20|\+)*(?:=|%3d)(?:\s|%20|\+)*(?:'[^']*'?|%27[^%]*(?:%27)?)) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-006,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:sql-injection,S=23]
+RewriteCond %{QUERY_STRING} (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:(?:o|%6f|%4f)(?:r|%72|%52)|(?:a|%61|%41)(?:n|%6e|%4e)(?:d|%64|%44)|(?:x|%78|%58)(?:o|%6f|%4f)(?:r|%72|%52))(?!(?:[A-Za-z0-9_]|%(?:3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA])))|(?:\||%7c)(?:\||%7c)|(?:&|%26)(?:&|%26))(?:(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))*(?:\(|%28)){0,4}(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))*(?:(?:(?:%2b|(?:-|%2d))?(?:(?:0|%30)(?:x|%78|%58)(?:[0-9a-f]|%(?:3[0-9]|4[1-6]|6[1-6]))+|(?:[0-9]|%3[0-9])+(?:(?:\.|%2e)(?:[0-9]|%3[0-9])*)?|(?:\.|%2e)(?:[0-9]|%3[0-9])+)|(?:'|%27)(?:[^'%]|%(?!(?:2|%32)(?:7|%37))){0,64}(?:'|%27)?)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))*(?:(?:<|%3c)(?:=|%3d)(?:>|%3e)|(?:!|%21)(?:=|%3d)|(?:<|%3c)(?:>|%3e)|(?:<|%3c)(?:=|%3d)|(?:>|%3e)(?:=|%3d)|(?:=|%3d)(?:=|%3d)|(?:=|%3d)|(?:<|%3c)|(?:>|%3e))(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))*(?:(?:%2b|(?:-|%2d))?(?:(?:0|%30)(?:x|%78|%58)(?:[0-9a-f]|%(?:3[0-9]|4[1-6]|6[1-6]))+|(?:[0-9]|%3[0-9])+(?:(?:\.|%2e)(?:[0-9]|%3[0-9])*)?|(?:\.|%2e)(?:[0-9]|%3[0-9])+)|(?:'|%27)(?:[^'%]|%(?!(?:2|%32)(?:7|%37))){0,64}(?:'|%27)?)|(?:(?:%2b|(?:-|%2d))?(?:(?:0|%30)(?:x|%78|%58)(?:[0-9a-f]|%(?:3[0-9]|4[1-6]|6[1-6]))+|(?:[0-9]|%3[0-9])+(?:(?:\.|%2e)(?:[0-9]|%3[0-9])*)?|(?:\.|%2e)(?:[0-9]|%3[0-9])+)|(?:'|%27)(?:[^'%]|%(?!(?:2|%32)(?:7|%37))){0,64}(?:'|%27)?)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))+(?:(?:n|%6e|%4e)(?:o|%6f|%4f)(?:t|%74|%54)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))+)?(?:(?:l|%6c|%4c)(?:i|%69|%49)(?:k|%6b|%4b)(?:e|%65|%45)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))+|(?:i|%69|%49)(?:n|%6e|%4e)(?:(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))+|(?=(?:\(|%28))))(?:\(|%28)?(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))*(?:(?:%2b|(?:-|%2d))?(?:(?:0|%30)(?:x|%78|%58)(?:[0-9a-f]|%(?:3[0-9]|4[1-6]|6[1-6]))+|(?:[0-9]|%3[0-9])+(?:(?:\.|%2e)(?:[0-9]|%3[0-9])*)?|(?:\.|%2e)(?:[0-9]|%3[0-9])+)|(?:'|%27)(?:[^'%]|%(?!(?:2|%32)(?:7|%37))){0,64}(?:'|%27)?)) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-006,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:sql-injection,S=24]
 
 # NG-007 Script tag in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG007} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG007} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:<|%3c)\s*script(?=[\s>/%+]) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-007,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:xss,S=22]
+RewriteCond %{QUERY_STRING} (?:<|%3c)(?:\s|\+|%20)*(?:s|%73|%53)(?:c|%63|%43)(?:r|%72|%52)(?:i|%69|%49)(?:p|%70|%50)(?:t|%74|%54)(?=[\s>/%+]) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-007,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:xss,S=23]
 
 # NG-008 javascript: scheme in query string [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG008} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG008} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} javascript(?:\s|%20|%09|%0a|%0d)*(?::|%3a) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-008,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:xss,S=21]
+RewriteCond %{QUERY_STRING} (?:(?:^|%20|%09|%0a|%0d|\+|[^A-Za-z0-9_])(?:(?:j|%6a|%4a)(?:%09|%0a|%0d|%20|\s|\+)*(?:a|%61|%41)(?:%09|%0a|%0d|%20|\s|\+)*(?:v|%76|%56)(?:%09|%0a|%0d|%20|\s|\+)*(?:a|%61|%41)(?:%09|%0a|%0d|%20|\s|\+)*(?:s|%73|%53)(?:%09|%0a|%0d|%20|\s|\+)*(?:c|%63|%43)(?:%09|%0a|%0d|%20|\s|\+)*(?:r|%72|%52)(?:%09|%0a|%0d|%20|\s|\+)*(?:i|%69|%49)(?:%09|%0a|%0d|%20|\s|\+)*(?:p|%70|%50)(?:%09|%0a|%0d|%20|\s|\+)*(?:t|%74|%54)|(?:v|%76|%56)(?:%09|%0a|%0d|%20|\s|\+)*(?:b|%62|%42)(?:%09|%0a|%0d|%20|\s|\+)*(?:s|%73|%53)(?:%09|%0a|%0d|%20|\s|\+)*(?:c|%63|%43)(?:%09|%0a|%0d|%20|\s|\+)*(?:r|%72|%52)(?:%09|%0a|%0d|%20|\s|\+)*(?:i|%69|%49)(?:%09|%0a|%0d|%20|\s|\+)*(?:p|%70|%50)(?:%09|%0a|%0d|%20|\s|\+)*(?:t|%74|%54))(?:\s|%20|%09|%0a|%0d|\+)*(?::|%3a|(?:&|%26)(?:c|%63|%43)(?:o|%6f|%4f)(?:l|%6c|%4c)(?:o|%6f|%4f)(?:n|%6e|%4e)(?:;|%3b)|(?:&|%26)(?:\x23|%23)(?:0|%30)*(?:5|%35)(?:8|%38)(?:;|%3b)|(?:&|%26)(?:\x23|%23)(?:x|%78|%58)(?:0|%30)*(?:3|%33)(?:a|%61|%41)(?:;|%3b))|(?:^|%20|%09|%0a|%0d|\+|[^A-Za-z0-9_])(?:d|%64|%44)(?:%09|%0a|%0d|%20|\s|\+)*(?:a|%61|%41)(?:%09|%0a|%0d|%20|\s|\+)*(?:t|%74|%54)(?:%09|%0a|%0d|%20|\s|\+)*(?:a|%61|%41)(?:\s|%20|\+)*(?::|%3a|(?:&|%26)(?:c|%63|%43)(?:o|%6f|%4f)(?:l|%6c|%4c)(?:o|%6f|%4f)(?:n|%6e|%4e)(?:;|%3b)|(?:&|%26)(?:\x23|%23)(?:0|%30)*(?:5|%35)(?:8|%38)(?:;|%3b)|(?:&|%26)(?:\x23|%23)(?:x|%78|%58)(?:0|%30)*(?:3|%33)(?:a|%61|%41)(?:;|%3b))(?:\s|%20|\+)*(?:t|%74|%54)(?:%09|%0a|%0d|%20|\s|\+)*(?:e|%65|%45)(?:%09|%0a|%0d|%20|\s|\+)*(?:x|%78|%58)(?:%09|%0a|%0d|%20|\s|\+)*(?:t|%74|%54)(?:/|%2f)(?:h|%68|%48)(?:%09|%0a|%0d|%20|\s|\+)*(?:t|%74|%54)(?:%09|%0a|%0d|%20|\s|\+)*(?:m|%6d|%4d)(?:%09|%0a|%0d|%20|\s|\+)*(?:l|%6c|%4c)) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-008,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:xss,S=22]
 
 # NG-009 HTML event-handler injection in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG009} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG009} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+(?:\s|%20)*(?:=|%3d) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-009,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:xss,S=20]
+RewriteCond %{QUERY_STRING} (?:<|%3c)[^>&;]{0,192}?(?:%20|%09|%0a|%0b|%0c|%0d|[^A-Za-z0-9_.\-&;])(?:o|%6f|%4f)(?:n|%6e|%4e)(?!(?:(?:l|%6c|%4c)(?:y|%79|%59)|(?:l|%6c|%4c)(?:i|%69|%49)(?:n|%6e|%4e)(?:e|%65|%45)|(?:c|%63|%43)(?:e|%65|%45)|(?:e|%65|%45)|(?:s|%73|%53)(?:e|%65|%45)(?:t|%74|%54)|(?:g|%67|%47)(?:o|%6f|%4f)(?:i|%69|%49)(?:n|%6e|%4e)(?:g|%67|%47)|(?:w|%77|%57)(?:a|%61|%41)(?:r|%72|%52)(?:d|%64|%44)(?:s|%73|%53)?)(?:\s|%20|%09|\+|%0c|=|%3d))(?:[a-z]|%(?:4[1-9a-fA-F]|5[0-9aA]|6[1-9a-fA-F]|7[0-9aA])){2,24}(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:=|%3d) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-009,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:xss,S=21]
 
 # NG-010 Superglobal access probe in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG010} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG010} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:(?:\$|%24)_(?:GET|POST|REQUEST|SERVER|FILES|COOKIE|ENV|SESSION)(?:\b|\[|%5b|=)|(?:^|&)(?:globals)(?:=|\[|%5b)) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-010,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:code-injection,S=19]
+RewriteCond %{QUERY_STRING} (?:(?:\$|%24)(?:_|%5f)(?:(?:G|%67|%47)(?:E|%65|%45)(?:T|%74|%54)|(?:P|%70|%50)(?:O|%6f|%4f)(?:S|%73|%53)(?:T|%74|%54)|(?:R|%72|%52)(?:E|%65|%45)(?:Q|%71|%51)(?:U|%75|%55)(?:E|%65|%45)(?:S|%73|%53)(?:T|%74|%54)|(?:S|%73|%53)(?:E|%65|%45)(?:R|%72|%52)(?:V|%76|%56)(?:E|%65|%45)(?:R|%72|%52)|(?:F|%66|%46)(?:I|%69|%49)(?:L|%6c|%4c)(?:E|%65|%45)(?:S|%73|%53)|(?:C|%63|%43)(?:O|%6f|%4f)(?:O|%6f|%4f)(?:K|%6b|%4b)(?:I|%69|%49)(?:E|%65|%45)|(?:E|%65|%45)(?:N|%6e|%4e)(?:V|%76|%56)|(?:S|%73|%53)(?:E|%65|%45)(?:S|%73|%53)(?:S|%73|%53)(?:I|%69|%49)(?:O|%6f|%4f)(?:N|%6e|%4e))(?:\b|\[|%5b|(?:=|%3d))|(?:\$|%24)(?:G|%67|%47)(?:L|%6c|%4c)(?:O|%6f|%4f)(?:B|%62|%42)(?:A|%61|%41)(?:L|%6c|%4c)(?:S|%73|%53)(?:\b|\[|%5b|(?:=|%3d))|(?:^|(?:&|%26))(?:(?:g|%67|%47)(?:l|%6c|%4c)(?:o|%6f|%4f)(?:b|%62|%42)(?:a|%61|%41)(?:l|%6c|%4c)(?:s|%73|%53))(?:(?:=|%3d)|\[|%5b)) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-010,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:code-injection,S=20]
 
 # NG-011 Server code-execution function call in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG011} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG011} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])(?:eval|assert|base64_decode|shell_exec|passthru|proc_open|popen|system|exec|create_function)(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:\(|%28) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-011,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:code-injection,S=18]
+RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0b|%0c|%0d|\+|%5c|(?:\x5c|%5c)|[^A-Za-z0-9_])(?:(?:e|%65|%45)(?:v|%76|%56)(?:a|%61|%41)(?:l|%6c|%4c)|(?:a|%61|%41)(?:s|%73|%53)(?:s|%73|%53)(?:e|%65|%45)(?:r|%72|%52)(?:t|%74|%54)|(?:b|%62|%42)(?:a|%61|%41)(?:s|%73|%53)(?:e|%65|%45)(?:6|%36)(?:4|%34)(?:_|%5f)(?:d|%64|%44)(?:e|%65|%45)(?:c|%63|%43)(?:o|%6f|%4f)(?:d|%64|%44)(?:e|%65|%45)|(?:s|%73|%53)(?:h|%68|%48)(?:e|%65|%45)(?:l|%6c|%4c)(?:l|%6c|%4c)(?:_|%5f)(?:e|%65|%45)(?:x|%78|%58)(?:e|%65|%45)(?:c|%63|%43)|(?:p|%70|%50)(?:a|%61|%41)(?:s|%73|%53)(?:s|%73|%53)(?:t|%74|%54)(?:h|%68|%48)(?:r|%72|%52)(?:u|%75|%55)|(?:p|%70|%50)(?:r|%72|%52)(?:o|%6f|%4f)(?:c|%63|%43)(?:_|%5f)(?:o|%6f|%4f)(?:p|%70|%50)(?:e|%65|%45)(?:n|%6e|%4e)|(?:p|%70|%50)(?:o|%6f|%4f)(?:p|%70|%50)(?:e|%65|%45)(?:n|%6e|%4e)|(?:s|%73|%53)(?:y|%79|%59)(?:s|%73|%53)(?:t|%74|%54)(?:e|%65|%45)(?:m|%6d|%4d)|(?:e|%65|%45)(?:x|%78|%58)(?:e|%65|%45)(?:c|%63|%43)|(?:c|%63|%43)(?:r|%72|%52)(?:e|%65|%45)(?:a|%61|%41)(?:t|%74|%54)(?:e|%65|%45)(?:_|%5f)(?:f|%66|%46)(?:u|%75|%55)(?:n|%6e|%4e)(?:c|%63|%43)(?:t|%74|%54)(?:i|%69|%49)(?:o|%6f|%4f)(?:n|%6e|%4e)|(?:c|%63|%43)(?:a|%61|%41)(?:l|%6c|%4c)(?:l|%6c|%4c)(?:_|%5f)(?:u|%75|%55)(?:s|%73|%53)(?:e|%65|%45)(?:r|%72|%52)(?:_|%5f)(?:f|%66|%46)(?:u|%75|%55)(?:n|%6e|%4e)(?:c|%63|%43)|(?:p|%70|%50)(?:h|%68|%48)(?:p|%70|%50)(?:i|%69|%49)(?:n|%6e|%4e)(?:f|%66|%46)(?:o|%6f|%4f)|(?:f|%66|%46)(?:i|%69|%49)(?:l|%6c|%4c)(?:e|%65|%45)(?:_|%5f)(?:p|%70|%50)(?:u|%75|%55)(?:t|%74|%54)(?:_|%5f)(?:c|%63|%43)(?:o|%6f|%4f)(?:n|%6e|%4e)(?:t|%74|%54)(?:e|%65|%45)(?:n|%6e|%4e)(?:t|%74|%54)(?:s|%73|%53)|(?:m|%6d|%4d)(?:o|%6f|%4f)(?:v|%76|%56)(?:e|%65|%45)(?:_|%5f)(?:u|%75|%55)(?:p|%70|%50)(?:l|%6c|%4c)(?:o|%6f|%4f)(?:a|%61|%41)(?:d|%64|%44)(?:e|%65|%45)(?:d|%64|%44)(?:_|%5f)(?:f|%66|%46)(?:i|%69|%49)(?:l|%6c|%4c)(?:e|%65|%45)|(?:u|%75|%55)(?:n|%6e|%4e)(?:s|%73|%53)(?:e|%65|%45)(?:r|%72|%52)(?:i|%69|%49)(?:a|%61|%41)(?:l|%6c|%4c)(?:i|%69|%49)(?:z|%7a|%5a)(?:e|%65|%45))(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|(?:/|%2f)(?:\*|%2a)[^*]{0,1000}(?:(?:\*|%2a)(?!(?:/|%2f))[^*]{0,1000})*(?:\*|%2a)(?:/|%2f)|(?:(?:-|%2d)(?:-|%2d)(?:%0a|%0d)|(?:-|%2d)(?:-|%2d)(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|(?:\x23|%23)[^\r\n]{0,200}(?:%0a|%0d))))*(?:\(|%28) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-011,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:code-injection,S=19]
 
 # NG-012 PHP filter / expect stream-wrapper probe in query string [high/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG012} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG012} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:php(?:\s|%20)*(?::|%3a)(?:/|%2f|%5c)+filter\b|expect(?:\s|%20)*(?::|%3a)(?:/|%2f|%5c)+) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-012,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:file-inclusion,S=17]
+RewriteCond %{QUERY_STRING} (?:^|%20|%09|%0a|%0d|\+|[^A-Za-z0-9_])(?:(?:(?:p|%70|%50)(?:h|%68|%48)(?:p|%70|%50)|(?:p|%70|%50)(?:h|%68|%48)(?:a|%61|%41)(?:r|%72|%52)|(?:z|%7a|%5a)(?:i|%69|%49)(?:p|%70|%50)|(?:g|%67|%47)(?:l|%6c|%4c)(?:o|%6f|%4f)(?:b|%62|%42)|(?:e|%65|%45)(?:x|%78|%58)(?:p|%70|%50)(?:e|%65|%45)(?:c|%63|%43)(?:t|%74|%54))(?:\s|%20|\+)*(?::|%3a)(?:/|%2f|%5c)+|(?:d|%64|%44)(?:a|%61|%41)(?:t|%74|%54)(?:a|%61|%41)(?:\s|%20|\+)*(?::|%3a)(?:(?:/|%2f|%5c)+|(?=(?:[a-z]|%(?:4[1-9a-fA-F]|5[0-9aA]|6[1-9a-fA-F]|7[0-9aA]))+(?:/|%2f|,|%2c)|;|%3b|,|%2c|&|%26|$))) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-012,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:file-inclusion,S=18]
 
 # NG-013 Sensitive system files referenced in query string [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG013} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG013} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:etc(?:/|%2f)(?:passwd|shadow|hosts)|boot\.ini|win\.ini|wp-config\.php|(?:^|[=&/]|%2f|%5c|\x5c)\.env(?!\.(?:example|sample|template)(?:$|[=&/]))(?:\.[\w-]+)*(?=$|[=&/])) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-013,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:file-disclosure,S=16]
+RewriteCond %{QUERY_STRING} (?:(?:^|%2f|%5c|%20|[^A-Za-z0-9_])(?:e|%65|%45)(?:t|%74|%54)(?:c|%63|%43)(?:/|%2f)+(?:(?:\.|%2e)?(?:/|%2f))?(?:(?:p|%70|%50)(?:a|%61|%41)(?:s|%73|%53)(?:s|%73|%53)(?:w|%77|%57)(?:d|%64|%44)|(?:s|%73|%53)(?:h|%68|%48)(?:a|%61|%41)(?:d|%64|%44)(?:o|%6f|%4f)(?:w|%77|%57)|(?:h|%68|%48)(?:o|%6f|%4f)(?:s|%73|%53)(?:t|%74|%54)(?:s|%73|%53))(?!(?:[A-Za-z0-9_]|%(?:3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA])))|(?:^|%2f|%5c|%20|[^A-Za-z0-9_-])(?:b|%62|%42)(?:o|%6f|%4f)(?:o|%6f|%4f)(?:t|%74|%54)(?:\.|%2e)(?:i|%69|%49)(?:n|%6e|%4e)(?:i|%69|%49)(?!(?:[A-Za-z0-9_]|%(?:3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA])))|(?:^|%2f|%5c|%20|[^A-Za-z0-9_-])(?:w|%77|%57)(?:i|%69|%49)(?:n|%6e|%4e)(?:\.|%2e)(?:i|%69|%49)(?:n|%6e|%4e)(?:i|%69|%49)(?!(?:[A-Za-z0-9_]|%(?:3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA])))|(?:^|%2f|%5c|%20|[^A-Za-z0-9_])(?:w|%77|%57)(?:p|%70|%50)(?:-|%2d)(?:c|%63|%43)(?:o|%6f|%4f)(?:n|%6e|%4e)(?:f|%66|%46)(?:i|%69|%49)(?:g|%67|%47)(?:\.|%2e)(?:p|%70|%50)(?:h|%68|%48)(?:p|%70|%50)(?!(?:[A-Za-z0-9_]|%(?:3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA])))|(?:^|(?:[=&/]|%(?:26|2[fF]|3[dD]))|%2f|%5c|(?:\x5c|%5c))(?:\.|%2e)(?:(?:e|%65|%45)(?:n|%6e|%4e)(?:v|%76|%56)(?:r|%72|%52)(?:c|%63|%43)(?=$|(?:[=&/]|%(?:26|2[fF]|3[dD])))|(?:e|%65|%45)(?:n|%6e|%4e)(?:v|%76|%56)(?!(?:(?:\.|%2e)(?:[\w-]|%(?:2[dD]|3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA]))+)*?(?:\.|%2e)(?:(?:e|%65|%45)(?:x|%78|%58)(?:a|%61|%41)(?:m|%6d|%4d)(?:p|%70|%50)(?:l|%6c|%4c)(?:e|%65|%45)|(?:s|%73|%53)(?:a|%61|%41)(?:m|%6d|%4d)(?:p|%70|%50)(?:l|%6c|%4c)(?:e|%65|%45)|(?:t|%74|%54)(?:e|%65|%45)(?:m|%6d|%4d)(?:p|%70|%50)(?:l|%6c|%4c)(?:a|%61|%41)(?:t|%74|%54)(?:e|%65|%45))(?:(?:\.|%2e)(?:(?:t|%74|%54)(?:x|%78|%58)(?:t|%74|%54)|(?:m|%6d|%4d)(?:d|%64|%44)|(?:r|%72|%52)(?:s|%73|%53)(?:t|%74|%54)|(?:d|%64|%44)(?:i|%69|%49)(?:s|%73|%53)(?:t|%74|%54)|(?:j|%6a|%4a)(?:s|%73|%53)(?:o|%6f|%4f)(?:n|%6e|%4e)|(?:y|%79|%59)(?:a|%61|%41)?(?:m|%6d|%4d)(?:l|%6c|%4c)|(?:t|%74|%54)(?:o|%6f|%4f)(?:m|%6d|%4d)(?:l|%6c|%4c)))?(?:$|(?:[=&/]|%(?:26|2[fF]|3[dD]))))(?:(?:\.|%2e)(?:[\w-]|%(?:2[dD]|3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA]))+)*(?:~|%7e)?(?=$|(?:[=&/]|%(?:26|2[fF]|3[dD]))))) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-013,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:file-disclosure,S=17]
 
 # NG-014 Overlong UTF-8 / legacy %u encoding in query string [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG014} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG014} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{QUERY_STRING} (?:%c0%af|%c0%ae|%u[0-9a-f]{4}) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-014,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:encoding-anomaly,S=15]
+RewriteCond %{QUERY_STRING} (?:%c0%af|%c0%ae|%(?:u|%75|%55)(?:[0-9a-f]|%(?:3[0-9]|4[1-6]|6[1-6])){4}) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-014,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:encoding-anomaly,S=16]
 
 # NG-015 Oversized query string [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG015} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG015} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{QUERY_STRING} ^.{8192,} [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-015,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request,S=14]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-015,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request,S=15]
 
 # NG-016 Traversal spelling in raw request line [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG016} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG016} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{THE_REQUEST} (?:\.\.(?:/|\x5c)|%252e%252e(?:%252f|%255c|/)|%c0%ae%c0%ae%c0%af) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-016,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:path-traversal,S=13]
+RewriteCond %{THE_REQUEST} (?:^|%2f|%5c|%20|%3d|%26|[^A-Za-z0-9_.])(?:(?:\.|%2e){2,4}(?:/|%2f|%5c|(?:\x5c|%5c)|;|%3b)|%25(?:2|%32)(?:e|%65|%45)%25(?:2|%32)(?:e|%65|%45)(?:%25(?:2|%32)(?:f|%66|%46)|%25(?:5|%35)(?:c|%63|%43)|(?:/|%2f))|%c0%ae%c0%ae%c0%af) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-016,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:path-traversal,S=14]
 
-# NG-017 Encoded angle brackets in request line [medium/medium]
+# NG-017 Encoded angle brackets in request path [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG017} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG017} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{THE_REQUEST} (?:%3c|%3e) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-017,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request,S=12]
+RewriteCond %{THE_REQUEST} ^(?:\S+\s)?[^?\s]*(?:%3c|%3e|%c0%bc|%c0%be|%(?:u|%75|%55)(?:0|%30)(?:0|%30)(?:3|%33)(?:c|%63|%43)|%(?:u|%75|%55)(?:0|%30)(?:0|%30)(?:3|%33)(?:e|%65|%45)) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-017,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request,S=13]
 
 # NG-018 Environment file access in request URI [critical/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG018} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG018} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{REQUEST_URI} (?:^|/)\.env(?!\.(?:example|sample|template)(?:/|\?|$))(?:\.[\w-]+)*(?:/|\?|$) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-018,E=NAAB_GATE_SEVERITY:critical,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file,S=11]
+RewriteCond %{REQUEST_URI} (?:^|/)\.(?:envrc|env(?!(?:\.[\w-]+)*?\.(?:example|sample|template)(?:\.(?:txt|md|rst|dist|json|ya?ml|toml))?(?:/|\?|;|$))(?:\.[\w-]+)*~?)(?:/|\?|;|\x5c|\.{0,2}$) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-018,E=NAAB_GATE_SEVERITY:critical,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file,S=12]
 
 # NG-019 Version-control metadata access in request URI [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG019} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG019} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{REQUEST_URI} (?:^|/)\.(?:git|svn|hg)(?:/|\?|$) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-019,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file,S=10]
+RewriteCond %{REQUEST_URI} (?:(?:^|/)\.(?:git|svn|hg)(?:/|\?|;|\x5c|$)|(?:^|/)\.git-credentials(?:/|\?|;|\x5c|$)) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-019,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file,S=11]
 
 # NG-020 Apache configuration file access in request URI [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG020} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG020} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{REQUEST_URI} (?:^|/)\.ht(?:access|passwd)(?:/|\?|$) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-020,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file,S=9]
+RewriteCond %{REQUEST_URI} (?:^|/)\.ht(?:access|passwd)(?:/|\?|;|\x5c|\.{0,2}$) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-020,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file,S=10]
 
 # NG-021 Database dump and backup file access in request URI [high/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG021} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG021} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{REQUEST_URI} (?:\.(?:sql|bak|old|orig)(?:\.[\w]+)?(?:/|\?|$)|(?:^|/)(?=[^/]*\.(?:zip|tar|tgz|7z|rar|gz)(?:/|\?|$))[^/]*(?:backup|dump|database)) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-021,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:sensitive-file,S=8]
+RewriteCond %{REQUEST_URI} (?:\.(?:sql|bak|old|orig|save|swp)(?:\.[\w]+)?~?(?:/|\?|;|\x5c|\.{0,2}$)|(?:^|/)[^/]*?(?:backup|dump|database)(?:[-_.](?:\d[\w.-]*|final|full|complete|latest))?\.(?:zip|tar(?:\.(?:gz|bz2|xz|zst))?|tgz|7z|rar|gz|bz2|xz|zst)(?:/|\?|;|\x5c|$)) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-021,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:sensitive-file,S=9]
 
 # NG-022 Server configuration file access in request URI [high/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG022} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG022} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{REQUEST_URI} (?:\.(?:ini|inc|cfg|conf)(?:/|\?|$)|(?:^|/)wp-config\.php(?:\.[\w]+|~)?(?:/|\?|$)) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-022,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:sensitive-file,S=7]
+RewriteCond %{REQUEST_URI} (?:\.(?:ini|inc|cfg|conf)(?:/|\?|;|\x5c|\.{0,2}$)|(?:^|/)wp-config\.php(?:\.[\w]+|~)?(?:/|\?|;|\x5c|$)|(?:^|/)(?:debug\.log|error_log)(?:/|\?|;|\x5c|$)|(?:^|/)[^/]*\.php\.(?:save|swp|txt)(?:/|\?|;|\x5c|$)) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-022,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:sensitive-file,S=8]
 
 # NG-023 phpinfo probe in request URI [medium/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG023} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG023} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{REQUEST_URI} (?:^|/)phpinfo\.(?:php[0-9]?|phtml)(?:/|\?|$) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-023,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:information-disclosure,S=6]
+RewriteCond %{REQUEST_URI} (?:^|/)phpinfo\.(?:php[0-9]?|phtml)(?:/|\?|;|\x5c|\.{0,2}$) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-023,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:information-disclosure,S=7]
 
 # NG-024 Oversized request URI [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG024} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG024} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_URI} ^.{8192,} [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-024,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request,S=5]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-024,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request,S=6]
 
 # NG-025 Null byte or CRLF sequence in cookie header [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG025} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG025} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{HTTP_COOKIE} (?:%00|%0d%0a|%0a%0d) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-025,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:header-inspection,S=4]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-025,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:header-inspection,S=5]
 
 # NG-026 TRACK request method [medium/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG026} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG026} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
 RewriteCond %{REQUEST_METHOD} ^TRACK$ [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-026,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:method-restriction,S=3]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-026,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:method-restriction,S=4]
 
 # NG-027 Injection signatures in request URI path [high/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG027} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG027} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteRule (?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|/\*[^*/]{0,20}\*/|[^A-Za-z0-9_])union(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d|/\*[^*/]{0,20}\*/)+(?:all(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d|/\*[^*/]{0,20}\*/)+)?select(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>]{0,120}?(?:^|%20|%09|%0a|%0b|%0c|%0d|\+|[^A-Za-z0-9_])on[a-z]+(?:\s|%20)*(?:=|%3d)|(?:<|%3c)\s*script(?=[\s>/%+])) - [NC,E=NAAB_GATE_RULE:NG-027,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:injection-signature,S=2]
+RewriteRule (?:(?:^|/\*!\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\+|/\*[^*]{0,1000}(?:\*(?!/)[^*]{0,1000})*\*/|[^A-Za-z0-9_])union(?:\*/(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|/\*[^*]{0,1000}(?:\*(?!/)[^*]{0,1000})*\*/|(?:--(?:%0a|%0d)|--(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|\x23[^\r\n]{0,200}(?:%0a|%0d)))|\()*|(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|/\*[^*]{0,1000}(?:\*(?!/)[^*]{0,1000})*\*/|(?:--(?:%0a|%0d)|--(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|\x23[^\r\n]{0,200}(?:%0a|%0d)))|\()+|(?=/\*!)|\*/)(?:(?:all|distinct)(?:(?:(?:\s|\+|%20|%09|%0a|%0b|%0c|%0d)|/\*[^*]{0,1000}(?:\*(?!/)[^*]{0,1000})*\*/|(?:--(?:%0a|%0d)|--(?:\s|%20|\+|%09)[^\r\n]{0,200}(?:%0a|%0d)|\x23[^\r\n]{0,200}(?:%0a|%0d)))|\()+)?(?:/\*!\d{0,6})?select(?:\*/)?(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>&;]{0,192}?(?:%20|%09|%0a|%0b|%0c|%0d|[^A-Za-z0-9_.\-&;])on(?!(?:ly|line|ce|e|set|going|wards?)(?:\s|%20|%09|\+|%0c|=|%3d))[a-z]{2,24}(?:\s|%20|%09|%0a|%0b|%0c|%0d|\+)*(?:=|%3d)|(?:<|%3c)(?:\s|\+|%20)*script(?=[\s>/%+])) - [NC,E=NAAB_GATE_RULE:NG-027,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:injection-signature,S=3]
 
 # NG-028 System binary or passwd path in request URI [high/high]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG028} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG028} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{REQUEST_URI} (?:(?:^|/)(?:bin|sbin)/(?:bash|sh|cmd|powershell|perl|python)(?:/|\?|$)|(?:^|/)etc/(?:passwd|shadow)(?:/|\?|$)) [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-028,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file,S=1]
+RewriteCond %{REQUEST_URI} (?:(?:^|/)(?:bin|sbin)/(?:bash|sh|cmd|powershell|perl|python)(?:\.exe)?(?:/|\?|;|\x5c|$)|(?:^|/)etc/(?:passwd|shadow)(?:/|\?|;|\x5c|$)) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-028,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:high,E=NAAB_GATE_CATEGORY:sensitive-file,S=2]
 
-# NG-029 Raw backslash in request line [medium/medium]
+# NG-029 Raw backslash in request path [medium/medium]
 RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG029} !^1$
 RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG029} !^1$
 RewriteCond %{ENV:NAAB_GATE_RULE} ^$
-RewriteCond %{THE_REQUEST} \x5c [NC]
-RewriteRule .* - [E=NAAB_GATE_RULE:NG-029,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request]
+RewriteCond %{THE_REQUEST} ^(?:\S+\s)?[^?\s]*(?:\x5c|%5c) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-029,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:malformed-request,S=1]
+
+# NG-030 Shell command injection sequence in query string [high/medium]
+RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG030} !^1$
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG030} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
+RewriteCond %{QUERY_STRING} (?:(?:\||%7c)(?:\||%7c)|;|%3b|\||%7c|(?:&|%26)&|%26%26|%26|`|%60|(?:\$|%24)(?:\(|%28)|%24%28|%0a|%0d)(?:\s|\+|%20|%09)*(?:(?:\(|%28)|(?:\{|%7b))?(?:(?:/|%2f)(?:(?:u|%75|%55)(?:s|%73|%53)(?:r|%72|%52)(?:/|%2f))?(?:(?:b|%62|%42)(?:i|%69|%49)(?:n|%6e|%4e)|(?:s|%73|%53)(?:b|%62|%42)(?:i|%69|%49)(?:n|%6e|%4e))(?:/|%2f)|(?:\.|%2e)(?:\.|%2e)?(?:/|%2f))?(?:(?:\(|%28)|(?:\{|%7b))?(?:(?:p|%70|%50)(?:r|%72|%52)(?:i|%69|%49)(?:n|%6e|%4e)(?:t|%74|%54)(?:e|%65|%45)(?:n|%6e|%4e)(?:v|%76|%56)|(?:h|%68|%48)(?:o|%6f|%4f)(?:s|%73|%53)(?:t|%74|%54)(?:n|%6e|%4e)(?:a|%61|%41)(?:m|%6d|%4d)(?:e|%65|%45)|(?:w|%77|%57)(?:h|%68|%48)(?:o|%6f|%4f)(?:a|%61|%41)(?:m|%6d|%4d)(?:i|%69|%49)|(?:b|%62|%42)(?:a|%61|%41)(?:s|%73|%53)(?:e|%65|%45)(?:6|%36)(?:4|%34)|(?:o|%6f|%4f)(?:p|%70|%50)(?:e|%65|%45)(?:n|%6e|%4e)(?:s|%73|%53)(?:s|%73|%53)(?:l|%6c|%4c)|(?:n|%6e|%4e)(?:s|%73|%53)(?:l|%6c|%4c)(?:o|%6f|%4f)(?:o|%6f|%4f)(?:k|%6b|%4b)(?:u|%75|%55)(?:p|%70|%50)|(?:p|%70|%50)(?:o|%6f|%4f)(?:w|%77|%57)(?:e|%65|%45)(?:r|%72|%52)(?:s|%73|%53)(?:h|%68|%48)(?:e|%65|%45)(?:l|%6c|%4c)(?:l|%6c|%4c)|(?:c|%63|%43)(?:h|%68|%48)(?:m|%6d|%4d)(?:o|%6f|%4f)(?:d|%64|%44)|(?:u|%75|%55)(?:n|%6e|%4e)(?:a|%61|%41)(?:m|%6d|%4d)(?:e|%65|%45)|(?:p|%70|%50)(?:y|%79|%59)(?:t|%74|%54)(?:h|%68|%48)(?:o|%6f|%4f)(?:n|%6e|%4e)|(?:p|%70|%50)(?:e|%65|%45)(?:r|%72|%52)(?:l|%6c|%4c)|(?:b|%62|%42)(?:a|%61|%41)(?:s|%73|%53)(?:h|%68|%48)|(?:e|%65|%45)(?:c|%63|%43)(?:h|%68|%48)(?:o|%6f|%4f)|(?:f|%66|%46)(?:i|%69|%49)(?:n|%6e|%4e)(?:d|%64|%44)|(?:g|%67|%47)(?:r|%72|%52)(?:e|%65|%45)(?:p|%70|%50)|(?:h|%68|%48)(?:e|%65|%45)(?:a|%61|%41)(?:d|%64|%44)|(?:t|%74|%54)(?:a|%61|%41)(?:i|%69|%49)(?:l|%6c|%4c)|(?:p|%70|%50)(?:i|%69|%49)(?:n|%6e|%4e)(?:g|%67|%47)|(?:c|%63|%43)(?:u|%75|%55)(?:r|%72|%52)(?:l|%6c|%4c)|(?:w|%77|%57)(?:g|%67|%47)(?:e|%65|%45)(?:t|%74|%54)|(?:n|%6e|%4e)(?:o|%6f|%4f)(?:d|%64|%44)(?:e|%65|%45)|(?:r|%72|%52)(?:u|%75|%55)(?:b|%62|%42)(?:y|%79|%59)|(?:z|%7a|%5a)(?:s|%73|%53)(?:h|%68|%48)|(?:d|%64|%44)(?:a|%61|%41)(?:s|%73|%53)(?:h|%68|%48)|(?:a|%61|%41)(?:w|%77|%57)(?:k|%6b|%4b)|(?:s|%73|%53)(?:e|%65|%45)(?:d|%64|%44)|(?:d|%64|%44)(?:i|%69|%49)(?:g|%67|%47)|(?:e|%65|%45)(?:n|%6e|%4e)(?:v|%76|%56)|(?:p|%70|%50)(?:w|%77|%57)(?:d|%64|%44)|(?:c|%63|%43)(?:a|%61|%41)(?:t|%74|%54)|(?:p|%70|%50)(?:h|%68|%48)(?:p|%70|%50)|(?:c|%63|%43)(?:m|%6d|%4d)(?:d|%64|%44)|(?:e|%65|%45)(?:v|%76|%56)(?:a|%61|%41)(?:l|%6c|%4c)|(?:e|%65|%45)(?:x|%78|%58)(?:e|%65|%45)(?:c|%63|%43)|(?:i|%69|%49)(?:d|%64|%44)|(?:l|%6c|%4c)(?:s|%73|%53)|(?:n|%6e|%4e)(?:c|%63|%43)|(?:s|%73|%53)(?:h|%68|%48)|(?:p|%70|%50)(?:s|%73|%53)|(?:r|%72|%52)(?:m|%6d|%4d))(?=$|[^A-Za-z0-9_=]) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-030,E=NAAB_GATE_SEVERITY:high,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:command-injection]
 
 # Enforce decision for the first matched rule.
 # Monitor mode sets decision=would_block and lets the request proceed;
@@ -252,4 +259,4 @@ RewriteRule .* - [F,E=NAAB_GATE_DECISION:blocked,E=NAAB_GATE_MODE:blocking]
 
 </IfModule>
 
-# END NAAB GATE 1.0.0
+# END NAAB GATE 1.1.1

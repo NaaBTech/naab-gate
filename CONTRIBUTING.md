@@ -31,7 +31,7 @@ python scripts/build.py                    # validate + regenerate dist/
 python -m unittest discover -s tests/unit  # registry/build/installer tests
 python tests/integration/run_apache_tests.py --binary /path/to/httpd
 python tests/integration/run_nginx_tests.py --binary /path/to/nginx   # if Nginx output changed
-python scripts/package_release.py --verify                            # archive builds + installer round-trip
+python scripts/package_release.py --build-and-verify                  # archive builds + verifies + installer round-trip
 python tests/performance/bench.py --requests 400   # sanity: no cliff-edge regression
 ```
 

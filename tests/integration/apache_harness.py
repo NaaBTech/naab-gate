@@ -79,6 +79,7 @@ class ApacheInstance:
         self.error_log = self.workdir / "error.log"
         self.conf = self.workdir / "httpd-test.conf"
         self.proc = None
+        self._stdout_file = None
         self.server_root = self.workdir / "server-root"
 
     def prepare(self):
@@ -110,7 +111,7 @@ DirectoryIndex index.html
 Listen 127.0.0.1:{self.port}
 PidFile "{self.pidfile}"
 ErrorLog "{self.error_log}"
-LogLevel {os.environ.get("NAAB_GATE_APACHE_LOGLEVEL", "warn")}
+LogLevel {os.environ.get("NAAB_GATE_APACHE_LOGLEVEL", "warn") if os.environ.get("NAAB_GATE_APACHE_LOGLEVEL", "warn") in ("emerg","alert","crit","error","warn","notice","info","debug") else "warn"}
 Timeout 15
 LimitRequestLine 65536
 DocumentRoot "{self.docroot}"
@@ -136,29 +137,26 @@ TypesConfig "{self.mime_types}"
         args = [str(self.binary), "-f", str(self.conf)]
         if sys.platform.startswith("linux"):
             args += ["-DFOREGROUND"]
-            # apache2 on Debian wants ServerRoot/logs present; handled in prepare.
-            self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        else:
-            self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        # stdout to a file, not a PIPE nobody drains (full pipe blocks server).
+        self._stdout_file = open(self.workdir / "httpd-stdout.log", "wb")
+        self.proc = subprocess.Popen(args, stdout=self._stdout_file,
+                                     stderr=subprocess.STDOUT)
         deadline = time.time() + 30
         while time.time() < deadline:
             if self.proc.poll() is not None:
-                out = b""
-                try:
-                    out = self.proc.stdout.read() if self.proc.stdout else b""
-                except Exception:
-                    pass
                 raise RuntimeError(
-                    f"Apache exited early rc={self.proc.returncode}: {out[:2000]!r}\n"
+                    f"Apache exited early rc={self.proc.returncode}\n"
                     f"--- error log tail ---\n{self.error_log_tail(40)}")
             try:
                 with urllib.request.urlopen(self.base_url + "/", timeout=2) as r:
-                    if r.status == 200:
+                    body = r.read()
+                    # Identity check: a foreign process that won the free-port
+                    # race (or an error page) must not count as "ready".
+                    if r.status == 200 and b"naab-gate-test-site" in body:
                         return self
-            except urllib.error.HTTPError:
-                return self  # server is answering HTTP; any status means ready
             except Exception:
-                time.sleep(0.25)
+                pass
+            time.sleep(0.25)
         raise RuntimeError(
             "Apache did not become ready within 30s\n"
             f"--- error log tail ---\n{self.error_log_tail(40)}")
@@ -186,6 +184,12 @@ TypesConfig "{self.mime_types}"
                 except Exception:
                     pass
         self.proc = None
+        if self._stdout_file is not None:
+            try:
+                self._stdout_file.close()
+            except OSError:
+                pass
+            self._stdout_file = None
 
     def error_log_tail(self, lines=40):
         if self.error_log.exists():

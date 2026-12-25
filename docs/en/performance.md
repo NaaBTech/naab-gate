@@ -41,7 +41,8 @@ product-wide constant.*
 
 ## Where the cost goes
 
-Legitimate traffic evaluates every rule (29 rules × up to 3 conditions) because nothing
+Legitimate traffic evaluates every core rule (30 core rules in 1.1.1, + 3 optional
+bots rules when that module is enabled; 29 core at the measured snapshot × up to 3 conditions) because nothing
 matches until the end. Per-directory rewrite also re-runs on internal redirects
 (e.g. `DirectoryIndex`), multiplying cost for `/` on index-serving setups. Attack traffic
 that matches an early rule is cheaper than legitimate traffic.
@@ -57,7 +58,7 @@ that matches an early rule is cheaper than legitimate traffic.
 - Oversized/attack traffic cost is bounded by NG-015/NG-024 and Apache's own limit
   handling; logging rule IDs (logging.md) adds negligible cost versus the rewrite itself.
 
-## Unreleased v1.1 local snapshot: Apache 2.4.54 (Win64), 400 req/phase, concurrency 4
+## v1.1.0 local snapshot: Apache 2.4.54 (Win64), 400 req/phase, concurrency 4
 
 *Not directly comparable to the Apache 2.4.72 snapshot above (different binary version,
 request count, and concurrency). Before vs after below ARE directly comparable (same

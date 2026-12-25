@@ -20,14 +20,31 @@ def _pct_delta(old, new):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Compare benchmark JSON snapshots")
+    parser = argparse.ArgumentParser(description="Compare benchmark JSON snapshots",
+                                     allow_abbrev=False)
     parser.add_argument("--baseline", required=True)
     parser.add_argument("--current", required=True)
+    parser.add_argument("--threshold-pct", type=float, default=20.0,
+                        help="mean-latency regression %% that counts as a warning")
+    parser.add_argument("--fail-on-regression", action="store_true",
+                        help="exit 1 on warnings/incomparable inputs (default: warn only)")
     args = parser.parse_args(argv)
 
     base = json.loads(pathlib.Path(args.baseline).read_text(encoding="utf-8"))
     curr = json.loads(pathlib.Path(args.current).read_text(encoding="utf-8"))
 
+    warnings = []
+    if base.get("engine", "apache") != curr.get("engine", "apache"):
+        warnings.append(f"engine mismatch: {base.get('engine')} vs {curr.get('engine')}")
+    for key in ("requests_per_phase", "concurrency", "corpus_cases"):
+        if base.get(key) != curr.get(key):
+            warnings.append(f"{key} differs: {base.get(key)} vs {curr.get(key)} (not comparable)")
+    base_phases = set(base.get("phases", {}))
+    curr_phases = set(curr.get("phases", {}))
+    if base_phases != curr_phases:
+        warnings.append(
+            f"phase set differs: missing in current {sorted(base_phases - curr_phases)}, "
+            f"added {sorted(curr_phases - base_phases)}")
     print(f"# Benchmark Comparison ({base.get('engine', 'apache')} -> {curr.get('engine', 'apache')})\n")
     print("| Phase | Mode | Base mean (ms) | Curr mean (ms) | Delta % | Base RPS | Curr RPS | Delta % |")
     print("|---|---|---|---|---|---|---|---|")
@@ -38,6 +55,19 @@ def main(argv=None):
             bm, cm = bp.get("mean_ms"), cp.get("mean_ms")
             br, cr = bp.get("requests_per_s"), cp.get("requests_per_s")
             print(f"| {phase} | {mode} | {bm} | {cm} | {_pct_delta(bm, cm)}% | {br} | {cr} | {_pct_delta(br, cr)}% |")
+            delta = _pct_delta(bm, cm)
+            if delta is not None and delta > args.threshold_pct:
+                warnings.append(f"{phase}/{mode}: mean latency +{delta}% (> {args.threshold_pct}%)")
+            rps_delta = _pct_delta(br, cr)
+            if rps_delta is not None and rps_delta < -args.threshold_pct:
+                warnings.append(f"{phase}/{mode}: RPS {rps_delta}% (< -{args.threshold_pct}%)")
+            for label, snap in (("baseline", bp), ("current", cp)):
+                if snap.get("errors"):
+                    warnings.append(f"{phase}/{mode}: {label} had {snap['errors']} error(s)")
+    for warning in warnings:
+        print(f"WARNING: {warning}", file=sys.stderr)
+    if warnings and args.fail_on_regression:
+        return 1
     return 0
 
 

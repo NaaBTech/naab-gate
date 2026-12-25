@@ -1,11 +1,23 @@
 # NaaB Gate — Project Roadmap
 
-Last updated: 2026-12-20. Canonical status snapshot lives in
+Last updated: 2026-12-23. Canonical status snapshot lives in
 `DEVELOPMENT-STATUS.md` (same folder). Release history lives in `CHANGELOG.md`.
 
 ## Released
 
-### 1.0.0 (2026-12-20) — current stable
+### 1.1.1 (2026-12-23) — finalized locally, pending commit/tag/publish
+- Everything in the unpublished 1.1.0 tree (execution modes, JSON logging, Nginx
+  exclusions + safe installer, corpora/fuzz/evaluator, NG-030, `$uri`/`$server_name`
+  Nginx hardening) plus the final-round adversarial audit fixes: encoded-spelling
+  expansion (both letter cases, punctuation, exact classes), comment/tautology/
+  handler/shell-command coverage, FP boundary fixes, Apache in-situ upgrade,
+  Nginx mode/exclusion preservation, package stale-vs-source verification, and
+  SHA-pinned CI actions (see CHANGELOG).
+- 30 core rules + 3 optional bot rules. 1.1.0 was never tagged or published;
+  latest *published* release remains 1.0.0 until this tree is committed,
+  tagged `v1.1.1`, and released.
+
+### 1.0.0 (2026-12-20) — latest published stable
 - Tag `v1.0.0` → `ea80694` (merge of PR #19, rebuilt from original `3dac636` after deep-audit
   fixes and ASCII-digit cleanup); stable GitHub Release. The repository was made public on
   2026-12-20 after the final-audit round (owner-authorized).

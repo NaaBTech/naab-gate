@@ -14,7 +14,7 @@
 # if WordPress is in a subdirectory, adjust the anchored paths).
 
 # --- 1. Block direct access to the WordPress readme (version fingerprint) ---
-<FilesMatch "^readme\.html$">
+<FilesMatch "(?i)^readme\.html$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -29,7 +29,8 @@
 # are probes. Remove/comment this rule only during a first install
 # or a reinstall that legitimately needs the installer.
 <IfModule mod_rewrite.c>
-    RewriteRule ^wp-admin/install\.php$ - [F,L]
+    RewriteEngine On
+    RewriteRule ^wp-admin/install\.php$ - [F,L,NC]
 </IfModule>
 
 # --- 3. OPTIONAL: restrict xmlrpc.php ---
@@ -60,7 +61,7 @@
 #   <IfModule mod_php.c>
 #       php_flag engine off
 #   </IfModule>
-#   <FilesMatch "\.(php[0-9]*|phtml|phps|cgi|pl)$">
+#   <FilesMatch "(?i)\.(php[0-9]*|phtml|phps|cgi|pl)(\.|$)">
 #       <IfModule mod_authz_core.c>
 #           Require all denied
 #       </IfModule>
@@ -75,10 +76,13 @@
 #
 # <IfModule mod_rewrite.c>
 #     RewriteEngine On
-#     RewriteRule \.(php[0-9]*|phtml|phps|cgi|pl)$ - [F,L]
+#     RewriteRule \.(php[0-9]*|phtml|phps|cgi|pl)(\.|$) - [F,L,NC]
 # </IfModule>
 
 # --- 5. Example false-positive exclusions (all commented by default) ---
+# IMPORTANT: these examples must be copied ABOVE the NaaB Gate core
+# block to work. Uncommenting them here, below the core block, has no
+# effect in blocking mode (the 403 is already returned).
 # Uncomment ONLY for a reproduced, understood false positive, and
 # prefer the narrowest location scope your host allows. Exclusions
 # use RewriteRule E-flag capture BEFORE the NaaB Gate core block

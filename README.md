@@ -14,13 +14,20 @@ business websites, WordPress, PHP applications, shared hosting, and VPS/dedicate
 Apache integration **309/309**, Nginx integration **290/290**; release assets verified
 by download + SHA-256). See [CHANGELOG.md](CHANGELOG.md).
 
-**Current development branch (`[Unreleased]`):** adds execution modes (`blocking`,
+**Current version in this tree: `1.1.1`** (2026-12-23; not yet tagged or published —
+latest published release remains `1.0.0` above; `1.1.0` was likewise never tagged or
+published and is superseded by this tree). It adds execution modes (`blocking`,
 `monitor`, `disabled`), structured JSON security logging configs, user-managed Nginx
 exclusions (`config/nginx/exclusions.json`), automated safe Nginx installer
 (`scripts/install_nginx.py`), independent attack/benign corpora, deterministic fuzzing,
 regex safety checks, rule quality evaluator (`scripts/evaluate_rules.py`), metadata
 consistency checker (`scripts/validate_metadata.py`), expanded compatibility/release
 documentation, and optional ModSecurity/CRS integration guidance (not bundled).
+It also adds rule NG-030 (shell command injection) and encoded-spelling matching
+for raw-target rules (both encoded letter cases, encoded punctuation, comment
+separators, exact encoded character classes). The Apache installer upgrades an
+existing core block in place. Registry, generated markers, and the release archive
+(`naab-gate-1.1.1-apache.zip`) all self-identify as `1.1.1`.
 
 WordPress 7.2 / WooCommerce 11.4.1 staging validation is complete (see
 [docs/en/wordpress.md](docs/en/wordpress.md)) — distinct from the still-outstanding
@@ -51,7 +58,8 @@ Manual install, updating, and rollback: [docs/en/installation.md](docs/en/instal
 
 ## What it does / does not do
 
-- **Does:** 29 conservative, corpus-tested rules against query-string SQLi/XSS/code-injection
+- **Does:** 30 core conservative, corpus-tested rules (+ 3 optional bots rules;
+  29 core in published 1.0.0) against query-string SQLi/XSS/code-injection
   shapes, traversal (incl. double-encoded), sensitive-file access (`.env`, VCS metadata,
   dumps, config), malformed/oversized requests, cookie CRLF/NUL, TRACK method —
   each with a stable ID (`NG-001`…), severity/confidence metadata, per-rule exclusions, and
