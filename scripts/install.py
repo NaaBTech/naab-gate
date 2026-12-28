@@ -7,7 +7,10 @@ Principles:
     round-trip restores existing LF/CRLF files byte-for-byte.
   - Dry-run by default: `install` without --yes only prints the plan.
   - A timestamped backup copy is created before any modification.
-  - Duplicate installation is refused.
+  - If a core block already exists (any version), `install` upgrades it
+    in place: the block is replaced at its current position, so mode /
+    exclusion lines above it stay above it and unrelated content is
+    preserved. It never inserts a second core block.
   - Original line endings (CRLF vs LF) are preserved. A file mixing LF,
     CRLF, or lone CR endings is refused fail-closed (normalizing it would
     rewrite lines outside the block and break the byte-exact round-trip).
@@ -56,9 +59,10 @@ BEGIN_PATTERNS = [
     ("bots", re.compile(rf"(?P<version>{_VERSION}) \[OPTIONAL BOTS MODULE \(not included by default\)\]")),
     ("hardening", re.compile(r"HARDENING \(optional companion module\)")),
     ("wordpress profile", re.compile(r"WORDPRESS PROFILE \(optional compatibility layer\)")),
+    ("logging", re.compile(r"LOGGING \(APACHE, server/VirtualHost scope ONLY\)")),
 ]
 # Known optional-module END tokens (exact).
-OPTIONAL_KINDS = ("HARDENING", "WORDPRESS PROFILE")
+OPTIONAL_KINDS = ("HARDENING", "WORDPRESS PROFILE", "LOGGING")
 CONFLICT_MARKERS = [
     ("8G FIREWALL", "the 8G Firewall appears to be installed already; running two request firewalls produces unpredictable 403s — remove one first"),
     ("7G FIREWALL", "the 7G Firewall appears to be installed already; remove it before installing NaaB Gate"),
@@ -76,7 +80,12 @@ def _read(target):
     HTTP 500 even without NaaB Gate, so there is no safe automatic edit."""
     target = pathlib.Path(target)
     if not target.exists():
+        if target.is_symlink():
+            raise InstallError(
+                f"{target} is a dangling symlink; refusing to create its target implicitly")
         return "", "\n", False
+    if not target.is_file():
+        raise InstallError(f"cannot read {target}: not a regular file; refusing to modify it")
     try:
         raw = target.read_bytes()
     except OSError as exc:
@@ -107,13 +116,10 @@ def _read(target):
 def _write(target, text_lf, eol):
     target = pathlib.Path(target)
     payload = text_lf.replace("\n", eol).encode("utf-8")
-    # Preserve symlink targets rather than replacing the link with a regular file.
+    # Preserve the symlink itself, but replace its target atomically
+    # (temp + fsync + os.replace) instead of truncating it in place.
     if target.is_symlink():
-        try:
-            target.write_bytes(payload)
-        except OSError as exc:
-            raise InstallError(f"cannot write {target}: {exc}") from exc
-        return
+        target = target.resolve()
     tmp_path = None
     try:
         fd, tmp_name = tempfile.mkstemp(
@@ -141,12 +147,25 @@ def _write(target, text_lf, eol):
 
 def _backup(target):
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    backup = pathlib.Path(str(target) + f".naabgate-backup-{stamp}")
-    try:
-        shutil.copy2(target, backup)
-    except OSError as exc:
-        raise InstallError(f"cannot create backup for {target}: {exc}") from exc
-    return backup
+    for attempt in range(100):
+        suffix = f".naabgate-backup-{stamp}" + (f"-{attempt}" if attempt else "")
+        backup = pathlib.Path(str(target) + suffix)
+        try:
+            fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            continue  # collision or pre-planted symlink: never follow/overwrite
+        except OSError as exc:
+            raise InstallError(f"cannot create backup for {target}: {exc}") from exc
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(pathlib.Path(target).read_bytes())
+                fh.flush()
+                os.fsync(fh.fileno())
+            shutil.copymode(target, backup)
+        except OSError as exc:
+            raise InstallError(f"cannot create backup for {target}: {exc}") from exc
+        return backup
+    raise InstallError(f"cannot create backup for {target}: backup name collisions")
 
 
 def _is_marker_candidate(line):
@@ -183,11 +202,13 @@ def _classify_begin(rest):
     return None, None
 
 
-def _find_block(text):
-    """Locate the core block with a marker state machine over all
-    `# BEGIN/END NAAB GATE ...` lines (core, bots, hardening, wordpress).
+def _find_blocks(text):
+    """Locate all managed blocks with a marker state machine over all
+    `# BEGIN/END NAAB GATE ...` lines (core, bots, hardening, wordpress,
+    logging).
 
-    Returns the core span dict, or None when no core block exists. Raises
+    Returns a list of span dicts {kind, version, start, end} in file
+    order (version is None for unversioned companion blocks). Raises
     InstallError for: marker candidates that fail the exact strict grammar
     (altered spacing/case/indentation or attached suffixes), unknown marker
     kinds (including BEGIN lines with trailing garbage), orphan END (any
@@ -195,7 +216,7 @@ def _find_block(text):
     mismatched END kind/version, duplicate blocks of any managed kind, or
     EOF inside a block.
     """
-    core_span = None
+    spans = []
     seen_kinds = set()
     current = None  # (kind, version, start_offset)
     offset = 0
@@ -239,20 +260,28 @@ def _find_block(text):
                     raise InstallError(
                         f"malformed NaaB Gate markers: unknown END marker line {line.strip()!r}; refusing to modify")
                 want_kind, want_version, start = current
-                ok = (end_kind == want_kind) if want_kind in ("hardening", "wordpress profile") else (
+                ok = (end_kind == want_kind) if want_kind in ("hardening", "wordpress profile", "logging") else (
                     end_kind == "versioned" and want_kind in ("core", "bots") and end_version == want_version)
                 if not ok:
                     raise InstallError(
                         f"malformed NaaB Gate markers: END line {line.strip()!r} does not match "
                         f"open {want_kind} block (version {want_version}); refusing to modify")
-                if want_kind == "core":
-                    core_span = {"start": start, "end": line_end, "version": want_version}
+                spans.append({"kind": want_kind, "version": want_version,
+                              "start": start, "end": line_end})
                 current = None
         offset = line_end
     if current is not None:
         raise InstallError(
             f"malformed NaaB Gate markers: unterminated {current[0]} block at end of file; refusing to modify")
-    return core_span
+    return spans
+
+
+def _find_block(text):
+    """Return the core block span dict, or None when no core block exists."""
+    for span in _find_blocks(text):
+        if span["kind"] == "core":
+            return span
+    return None
 
 
 def _warnings(text):
@@ -260,23 +289,77 @@ def _warnings(text):
     return [msg for marker, msg in CONFLICT_MARKERS if marker.lower() in lowered]
 
 
+_MODE_LINE_RE = re.compile(
+    r"^[^#\n]*E=NAAB_GATE_(?:MODE|DISABLE|EXCLUDE_NG\d+)\s*[:=]", re.MULTILINE)
+
+
+def _stranded_mode_warnings(text, core_span=None):
+    """Mode/exclusion E-flag lines that would end up AFTER the core block
+    and silently stop working (site stays in blocking mode).
+
+    Lines inside managed blocks (core/bots enforcement gates set
+    NAAB_GATE_MODE themselves) are never user mode lines and are ignored.
+    For a fresh install the block goes at the top, so any user mode line
+    is stranded. For an in-situ upgrade, lines above the existing block
+    stay above it (fine); only lines below it are stranded."""
+    try:
+        spans = _find_blocks(text)
+    except InstallError:
+        spans = []
+    # Blank out managed-block spans (keeping offsets/newlines) so their
+    # internal enforcement lines cannot trigger a spurious warning.
+    chars = list(text)
+    for span in spans:
+        for i in range(span["start"], span["end"]):
+            if chars[i] != "\n":
+                chars[i] = " "
+    outside = "".join(chars)
+    if core_span is not None:
+        outside = outside[core_span["end"]:]
+        if _MODE_LINE_RE.search(outside):
+            return ["existing NAAB_GATE_MODE / NAAB_GATE_DISABLE / NAAB_GATE_EXCLUDE_* "
+                    "lines were found BELOW the core block; the in-situ upgrade "
+                    "preserves the block position, so those lines remain after it "
+                    "and have no effect. Move them above the NaaB Gate block "
+                    "(see docs/en/configuration.md)"]
+        return []
+    if _MODE_LINE_RE.search(outside):
+        return ["existing NAAB_GATE_MODE / NAAB_GATE_DISABLE / NAAB_GATE_EXCLUDE_* "
+                "lines were found; the core block is inserted at the TOP, so those "
+                "lines would sit after it and have no effect. Move them above the "
+                "NaaB Gate block after installing (see docs/en/configuration.md)"]
+    return []
+
+
+def _assert_unchanged(target, text, eol):
+    """Fail if the target changed since it was read (lost-update guard)."""
+    current, current_eol, existed = _read(target)
+    if not existed or current != text or current_eol != eol:
+        raise InstallError(
+            f"{target} changed on disk since it was read; refusing to overwrite "
+            "the newer content. Re-run to review the current file.")
+
+
 def status(target):
     try:
         text, _eol, existed = _read(target)
     except InstallError as exc:  # BOM / non-UTF-8: report, do not crash
         return {"exists": pathlib.Path(target).exists(), "installed": False,
-                "version": None, "malformed": str(exc), "warnings": []}
+                "version": None, "malformed": str(exc), "warnings": [],
+                "blocks": {}}
     result = {"exists": existed, "installed": False, "version": None,
-              "malformed": None, "warnings": _warnings(text)}
+              "malformed": None, "warnings": _warnings(text), "blocks": {}}
     if existed:
         try:
-            block = _find_block(text)
+            spans = _find_blocks(text)
         except InstallError as exc:
             result["malformed"] = str(exc)
             return result
-        if block:
-            result["installed"] = True
-            result["version"] = block["version"]
+        for span in spans:
+            result["blocks"][span["kind"]] = span["version"]
+            if span["kind"] == "core":
+                result["installed"] = True
+                result["version"] = span["version"]
     return result
 
 
@@ -295,13 +378,16 @@ def install(target, apply=False):
         raise InstallError(f"target directory does not exist: {target.parent}")
     text, eol, existed = _read(target)
     block = _find_block(text) if existed else None  # raises InstallError if malformed
-    if block:
-        raise InstallError(
-            f"NaaB Gate {block['version']} is already installed in {target}. "
-            "Refusing to install a duplicate. Use 'remove' first to reinstall/update.")
-    warnings = _warnings(text)
+    warnings = _warnings(text) + _stranded_mode_warnings(text, core_span=block)
     core_block = _core_block_text()
-    new_text = core_block.rstrip("\n") + "\n\n" + text if existed and text else core_block
+    if block:
+        # In-situ upgrade/refresh: replace the existing core block at its
+        # current position. Mode/exclusion lines above it stay above it;
+        # unrelated content before and after is preserved byte-for-byte.
+        new_text = (text[:block["start"]] + core_block.rstrip("\n") + "\n"
+                    + text[block["end"]:])
+    else:
+        new_text = core_block.rstrip("\n") + "\n\n" + text if existed and text else core_block
     # Validate the assembled text before creating backups or modifying disk so
     # a corrupt/malformed core block source fails closed without touching target.
     verified = _find_block(new_text)
@@ -309,18 +395,32 @@ def install(target, apply=False):
         raise InstallError(
             f"core block source {CORE_BLOCK_SOURCE} did not produce a valid NaaB Gate core block; "
             "refusing to modify target")
-    plan_lines = [
-        f"{'APPLY' if apply else 'DRY RUN'}: install NaaB Gate core block into {target}",
-        f"  file {'exists' if existed else 'will be created'}, {len(text.splitlines())} existing lines preserved outside the block",
-        f"  block lines: {len(core_block.splitlines())}, inserted at the top (before application rewrite rules such as WordPress permalinks)",
-    ]
+    if block:
+        verb = "upgrade" if block["version"] != verified["version"] else "refresh"
+        plan_lines = [
+            f"{'APPLY' if apply else 'DRY RUN'}: {verb} NaaB Gate core block in {target}: "
+            f"{block['version']} -> {verified['version']}",
+            "  existing core block replaced IN PLACE at its current position "
+            "(mode/exclusion lines above it stay above it; no duplicate block)",
+            f"  block lines: {len(core_block.splitlines())}, "
+            f"{len(text.splitlines())} existing lines, unrelated content preserved",
+        ]
+    else:
+        plan_lines = [
+            f"{'APPLY' if apply else 'DRY RUN'}: install NaaB Gate core block into {target}",
+            f"  file {'exists' if existed else 'will be created'}, {len(text.splitlines())} existing lines preserved outside the block",
+            f"  block lines: {len(core_block.splitlines())}, inserted at the top (before application rewrite rules such as WordPress permalinks)",
+        ]
     for w in warnings:
         plan_lines.append(f"  WARNING (conflict): {w}")
     if apply:
+        if existed:
+            _assert_unchanged(target, text, eol)
         backup = _backup(target) if existed else None
         _write(target, new_text, eol)
         plan_lines.append(f"  backup: {backup}" if backup else "  backup: none (new file)")
-        plan_lines.append(f"  installed NaaB Gate {verified['version']}")
+        plan_lines.append(
+            f"  {'upgraded' if block else 'installed'} NaaB Gate {verified['version']}")
     else:
         plan_lines.append("  re-run with --yes to apply. A timestamped backup (.naabgate-backup-*) will be created first.")
     return "\n".join(plan_lines)
@@ -348,6 +448,7 @@ def remove(target, apply=False):
     ]
     backup = None
     if apply:
+        _assert_unchanged(target, text, eol)
         backup = _backup(target)
         _write(target, new_text, eol)
         plan_lines.append(f"  backup: {backup}")
@@ -372,6 +473,9 @@ def run_interactive(input_fn=input, print_fn=print):
             st = status(target)
             print_fn(f"target: {target}")
             print_fn(f"exists: {st['exists']}  installed: {st['installed']}  version: {st['version']}")
+            for kind, ver in st.get("blocks", {}).items():
+                if kind != "core":
+                    print_fn(f"  {kind} block: {ver if ver else 'present (unversioned)'}")
             if st.get("malformed"):
                 print_fn(f"MALFORMED: {st['malformed']}")
             for w in st["warnings"]:
@@ -396,8 +500,13 @@ def run_interactive(input_fn=input, print_fn=print):
     except InstallError as exc:
         print_fn(f"error: {exc}")
         return 1
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         print_fn("input closed; no changes made.")
+        return 1
+    except KeyboardInterrupt:
+        # May interrupt after a successful apply; never claim otherwise.
+        print_fn("interrupted. If you had already confirmed with y, check the "
+                 "file status before assuming nothing changed.")
         return 1
 
 
@@ -405,10 +514,10 @@ def main(argv=None):
     args_list = list(sys.argv[1:]) if argv is None else list(argv)
     if not args_list:
         return run_interactive()
-    parser = argparse.ArgumentParser(description="Safe NaaB Gate .htaccess block installer")
+    parser = argparse.ArgumentParser(description="Safe NaaB Gate .htaccess block installer", allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("install", "remove", "status"):
-        p = sub.add_parser(name)
+        p = sub.add_parser(name, allow_abbrev=False)
         p.add_argument("--target", required=True, help="path to the .htaccess file")
         if name in ("install", "remove"):
             p.add_argument("--yes", action="store_true", help="actually modify the file (default: dry-run plan)")
@@ -418,11 +527,14 @@ def main(argv=None):
             st = status(args.target)
             print(f"target: {args.target}")
             print(f"exists: {st['exists']}  installed: {st['installed']}  version: {st['version']}")
+            for kind, ver in st.get("blocks", {}).items():
+                if kind != "core":
+                    print(f"  {kind} block: {ver if ver else 'present (unversioned)'}")
             if st.get("malformed"):
                 print(f"MALFORMED: {st['malformed']}")
             for w in st["warnings"]:
                 print(f"WARNING: {w}")
-            return 0
+            return 1 if st.get("malformed") else 0
         if args.command == "install":
             print(install(args.target, apply=args.yes))
             return 0

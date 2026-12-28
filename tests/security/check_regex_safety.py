@@ -13,6 +13,7 @@ Usage: python tests/security/check_regex_safety.py [--budget-ms 50]
 """
 import argparse
 import json
+import math
 import pathlib
 import re
 import sys
@@ -20,6 +21,8 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 REGISTRY = ROOT / "rules" / "registry" / "rules.json"
+sys.path.insert(0, str(ROOT / "scripts"))
+import build as build_mod  # noqa: E402  (effective_pattern: shipped form)
 
 ADVERSARIAL_INPUTS = [
     ("rep_backup", "/backup" * 1000 + "x"),
@@ -48,6 +51,11 @@ ADVERSARIAL_INPUTS = [
     ("rep_A_8192", "A" * 8192),
     ("rep_A_8191", "A" * 8191),
     ("rep_unicode", "\u0633\u0644\u0627\u0645" * 1000),
+    ("rep_union_comment", "union/*" + "a*" * 2000 + "x"),
+    ("rep_union_linecomment", "union-- x" + "%20a" * 1000 + "select"),
+    ("rep_or_comment", "or/*" + "a" * 4000 + "1=1"),
+    ("rep_handler_pad", "<svg " + "a=b " * 1000 + "onload=x>"),
+    ("rep_js_tabs", "j" + "%09" * 1000 + "avascript:alert(1)"),
 ]
 
 
@@ -66,13 +74,24 @@ def check_rule(rule, budget_ms=50.0):
         issues.append(f"{rid}: trailing backslash in pattern")
     if "\\\\" in pat:
         issues.append(f"{rid}: bare escaped backslash '\\\\' (use '\\x5c' for Apache safety)")
-    if "(?<=" in pat or "(?<!" in pat:
-        issues.append(f"{rid}: lookbehind used (verify PCRE/PCRE2 fixed-width rules)")
+    # Fixed-width single-class lookbehinds (?<![A-Za-z0-9]) are fine in
+    # PCRE2/Python; anything more complex is a portability hazard.
+    for lb in re.findall(r"\(\?<[=!][^)]*\)", pat):
+        if not re.fullmatch(r"\(\?<[=!]\[[^\]]+\]\)", lb):
+            issues.append(f"{rid}: non-trivial lookbehind {lb!r} (verify PCRE/PCRE2 fixed-width rules)")
     if "(?P<" in pat:
         issues.append(f"{rid}: Python-only named group (?P<...>)")
+    if "\\u" in pat:
+        issues.append(f"{rid}: \\u escape (PCRE2 does not support it)")
+    if "(?i" in pat or "(?s" in pat or "(?m" in pat or "(?x" in pat:
+        issues.append(f"{rid}: inline flag group (use [NC] / ~* instead)")
+    if "++" in pat or "*+" in pat or "(?>" in pat:
+        issues.append(f"{rid}: possessive quantifier / atomic group (PCRE-only, Python re differs)")
+    if "[:" in pat:
+        issues.append(f"{rid}: POSIX character class (Python re semantics differ)")
 
     try:
-        rx = re.compile(pat, re.IGNORECASE)
+        rx = re.compile(build_mod.effective_pattern(rule), re.IGNORECASE | re.ASCII)
     except re.error as exc:
         issues.append(f"{rid}: failed to compile: {exc}")
         return issues, 0.0, ""
@@ -87,6 +106,16 @@ def check_rule(rule, budget_ms=50.0):
             worst_ms = dt_ms
             worst_label = label
         if dt_ms > budget_ms:
+            # Single-shot wall clock flakes under CPU contention (observed:
+            # 6 rules simultaneously "slow" during a scheduler stall).
+            # Re-measure best-of-5; a real ReDoS pattern stays slow.
+            best = dt_ms
+            for _ in range(5):
+                t0 = time.perf_counter()
+                rx.search(sample)
+                best = min(best, (time.perf_counter() - t0) * 1000.0)
+            dt_ms = best
+        if dt_ms > budget_ms:
             issues.append(
                 f"{rid}: ReDoS/latency budget exceeded on {label} "
                 f"({dt_ms:.2f} ms > {budget_ms:.2f} ms)")
@@ -94,11 +123,16 @@ def check_rule(rule, budget_ms=50.0):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="NaaB Gate regex safety checker")
+    parser = argparse.ArgumentParser(description="NaaB Gate regex safety checker", allow_abbrev=False)
     parser.add_argument("--budget-ms", type=float, default=50.0)
     args = parser.parse_args(argv)
+    if not math.isfinite(args.budget_ms) or args.budget_ms <= 0:
+        parser.error("--budget-ms must be a finite number > 0")
 
     data = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    if not data.get("rules"):
+        print("ISSUES:\n - registry has no rules (refusing to pass an empty ruleset)")
+        return 1
     all_issues = []
     global_worst = (0.0, "", "")
     for rule in data["rules"]:

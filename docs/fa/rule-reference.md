@@ -25,7 +25,7 @@
 | NG-014 | کدگذاری بیش‌ازحد UTF-8 و %u قدیمی | QUERY_STRING | medium/medium |
 | NG-015 | رشتهٔ کوئری بیش‌ازحد بزرگ (≥ 8192) | QUERY_STRING | medium/medium |
 | NG-016 | شکل‌های پیمایش در خط درخواست خام (THE_REQUEST) | THE_REQUEST | high/high |
-| NG-017 | براکت‌های کدگذاری‌شده `%3C`/`%3E` در خط درخواست | THE_REQUEST | medium/medium |
+| NG-017 | براکت‌های کدگذاری‌شده `%3C`/`%3E` در مسیر درخواست | THE_REQUEST | medium/medium |
 | NG-018 | دسترسی به فایل `.env` (قالب‌های example مستثنا) | REQUEST_URI | critical/high |
 | NG-019 | دسترسی به متادیتای کنترل نسخه (`.git` و…) | REQUEST_URI | high/high |
 | NG-020 | دسترسی مستقیم به `.htaccess`/`.htpasswd` | REQUEST_URI | high/high |
@@ -37,7 +37,8 @@
 | NG-026 | متد TRACK (فقط؛ TRACE و CONNECT رفتار هستهٔ آپاچی‌اند) | REQUEST_METHOD | medium/high |
 | NG-027 | امضاهای تزریق در سگمنت مسیر URI | مسیر rewrite | high/medium |
 | NG-028 | مسیر باینری سیستمی یا `/etc/passwd` در URI | REQUEST_URI | high/high |
-| NG-029 | بک‌اسلش خام در خط درخواست | THE_REQUEST | medium/medium |
+| NG-029 | بک‌اسلش خام در مسیر درخواست | THE_REQUEST | medium/medium |
+| NG-030 | توالی تزریق دستور شل در کوئری (مانند `|whoami` و `;id`) | QUERY_STRING | high/medium |
 
 ## ماژول اختیاری بات‌ها (NG-101 تا NG-103)
 
@@ -55,3 +56,11 @@
 - URLهای امضاشدهٔ بسیار بزرگ (NG-015/024) — انتقال به POST ترجیح دارد.
 
 جزئیات و مثال‌های مثبت/منفی هر قاعده در رجیستری است و با آپاچی واقعی آزمایش می‌شود.
+
+## مثبت کاذب شناخته‌شدهٔ NG-030
+
+لیست‌های جداشده با `|` یا `;` که عضوشان یک واژهٔ دستوری است (`dog|cat`،
+`sort|head`، `;env`، `|find`، `;echo …`) و متن جست‌وجویی که اسنیپت شل نقل می‌کند،
+به‌صورت عمدی مطابقت می‌کنند — فهرست دستورها واژه‌های روزمره (env، echo، find،
+head، tail، ps، dig، eval، exec) را هم شامل می‌شود. فقط روی همان مسیر، استثنای
+محدود برای NG-030 بگذارید.

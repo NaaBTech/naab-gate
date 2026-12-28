@@ -24,3 +24,11 @@ access.log
 .idea/
 .DS_Store
 Thumbs.db
+
+# CI / local benchmark & soak artifacts
+bench-*.json
+soak-apache.json
+soak-nginx.json
+*.zip
+.env*
+!.env.example

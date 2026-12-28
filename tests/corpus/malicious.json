@@ -1,5 +1,5 @@
 {
-  "dataset_version": "1.0.0",
+  "dataset_version": "1.1.0",
   "description": "Independent malicious-request evaluation corpus for NaaB Gate. Authored separately from rules/registry/rules.json examples to measure recall, false negatives, and detection coverage without circular self-testing.",
   "cases": [
     {"id": "MAL-001", "category": "sql-injection", "method": "GET", "path": "/products?cat=3%20UNION%20SELECT%20username,password%20FROM%20admins", "expected_detect": true, "notes": "Classic UNION SELECT"},
@@ -61,6 +61,26 @@
     {"id": "MAL-057", "category": "method-abuse", "method": "TRACK", "path": "/", "expected_detect": true, "notes": "HTTP TRACK method"},
     {"id": "MAL-058", "category": "command-injection", "method": "GET", "path": "/?host=127.0.0.1;cat%20/etc/passwd", "expected_detect": true, "notes": "Command chaining with /etc/passwd"},
     {"id": "MAL-059", "category": "command-injection", "method": "GET", "path": "/?ping=127.0.0.1|whoami", "expected_detect": true, "notes": "Pipe command injection without file path (known signature gap)"},
-    {"id": "MAL-060", "category": "oversized", "method": "GET", "path": "/?q={{LONG_8200}}", "expected_detect": true, "notes": "Oversized query string (8200 chars)"}
+    {"id": "MAL-060", "category": "oversized", "method": "GET", "path": "/?q={{LONG_8200}}", "expected_detect": true, "notes": "Oversized query string (8200 chars)"},
+    {"id": "MAL-061", "category": "sql-injection", "method": "GET", "path": "/?id=1+%55nion+select+1", "expected_detect": true, "notes": "Encoded-uppercase UNION letter"},
+    {"id": "MAL-062", "category": "sql-injection", "method": "GET", "path": "/?id=1+union%2f%2a%2a%2fselect+1", "expected_detect": true, "notes": "Encoded comment separator"},
+    {"id": "MAL-063", "category": "sql-injection", "method": "GET", "path": "/?id=1+union--%20note%0aselect+1", "expected_detect": true, "notes": "Line comment separator"},
+    {"id": "MAL-064", "category": "sql-injection", "method": "GET", "path": "/?id=1+union%23note%0aselect+1", "expected_detect": true, "notes": "Hash comment separator"},
+    {"id": "MAL-065", "category": "sql-injection", "method": "GET", "path": "/?id=1+or((1=1))", "expected_detect": true, "notes": "Parenthesized tautology"},
+    {"id": "MAL-066", "category": "sql-injection", "method": "GET", "path": "/?id=1+or+1+in(1)", "expected_detect": true, "notes": "IN tautology"},
+    {"id": "MAL-067", "category": "sql-injection", "method": "GET", "path": "/?id=1+or+0x1=1", "expected_detect": true, "notes": "Hex operand tautology"},
+    {"id": "MAL-068", "category": "sql-injection", "method": "GET", "path": "/?id=1||1=1", "expected_detect": true, "notes": "Symbolic OR tautology"},
+    {"id": "MAL-069", "category": "xss", "method": "GET", "path": "/?x=<svg+onload+=alert(1)>", "expected_detect": true, "notes": "Plus-space before handler equals"},
+    {"id": "MAL-070", "category": "stream-wrapper", "method": "GET", "path": "/?file=data:text/plain;base64,PD9waHA=", "expected_detect": true, "notes": "data: without slashes"},
+    {"id": "MAL-071", "category": "stream-wrapper", "method": "GET", "path": "/?file=data:,hello", "expected_detect": true, "notes": "data:, form"},
+    {"id": "MAL-072", "category": "command-injection", "method": "GET", "path": "/?x=1;/bin/id", "expected_detect": true, "notes": "Path-prefixed command"},
+    {"id": "MAL-073", "category": "command-injection", "method": "GET", "path": "/?x=1;env", "expected_detect": true, "notes": "env command"},
+    {"id": "MAL-074", "category": "command-injection", "method": "GET", "path": "/?x=1%26env", "expected_detect": true, "notes": "Single encoded ampersand separator"},
+    {"id": "MAL-075", "category": "xss", "method": "GET", "path": "/?next=jav%09ascript:alert(1)", "expected_detect": true, "notes": "Tab inside javascript scheme"},
+    {"id": "MAL-076", "category": "xss", "method": "GET", "path": "/?next=javascript&colon;alert(1)", "expected_detect": true, "notes": "Entity colon"},
+    {"id": "MAL-077", "category": "sensitive-file", "method": "GET", "path": "/.env.example.local", "expected_detect": true, "notes": "Template name with local suffix still blocked"},
+    {"id": "MAL-078", "category": "sensitive-file", "method": "GET", "path": "/.env;jsessionid=1", "expected_detect": true, "notes": "Semicolon trailing on .env"},
+    {"id": "MAL-079", "category": "sensitive-file", "method": "GET", "path": "/site-backup-2026.tar.gz", "expected_detect": true, "notes": "Dated backup archive"},
+    {"id": "MAL-080", "category": "traversal", "method": "GET", "path": "/.../secret", "expected_detect": true, "notes": "Triple-dot traversal component"}
   ]
 }

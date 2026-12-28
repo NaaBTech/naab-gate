@@ -14,7 +14,7 @@ Security over feature count; a change that breaks legitimate traffic is a regres
 
 ## 2. Current architecture
 
-- Canonical rules: `rules/registry/rules.json` (32 rules: NG-001…NG-029 core, NG-101…103 optional bots).
+- Canonical rules: `rules/registry/rules.json` (33 rules in 1.1.1: 30 core NG-001…NG-030 + 3 optional bots NG-101…103; published 1.0.0 has 32; 1.1.0/1.1.1 unpublished).
 - `scripts/build.py` validates the registry and generates `dist/apache/` and `dist/nginx/` artifacts.
   Never hand-edit generated rule blocks.
 - Artifacts: Apache core `.htaccess`, optional bots, optional hardening, optional WordPress profile,
@@ -80,7 +80,7 @@ python tests/integration/run_apache_tests.py --binary /path/to/httpd   # real Ap
 python tests/integration/run_nginx_tests.py --binary /path/to/nginx    # real Nginx required
 python scripts/check_links.py
 python scripts/validate_metadata.py
-python scripts/package_release.py --verify
+python scripts/package_release.py --verify   # verifies EXISTING dist-release artifacts; --build-and-verify to build first
 ```
 
 ## 7. Security engineering requirements
@@ -128,8 +128,9 @@ commit; never move an existing tag. Package script: `scripts/package_release.py`
 - TRACE/CONNECT handled by Apache core before rewrite (TRACE needs server-level
   `TraceEnable off`; NG-026 is TRACK-only).
 - SetEnv exclusions do not work for per-dir rewrite — E-flag capture is the mechanism.
-- Production-like long-duration FP soak outstanding; browser-driven Gutenberg and
-  plugin/theme ZIP install/update flows untested; SEO/cache/security/form/backup plugins untested.
+- Production-like long-duration FP soak outstanding. (Browser-driven Gutenberg,
+  plugin/theme ZIP flows, and sample SEO/cache/security/form/backup plugins were
+  staging-tested with stated limits — see docs/en/wordpress.md.)
 - WooCommerce API-key auth over plain HTTP unvalidated (WC requires SSL).
 - LiteSpeed/OpenLiteSpeed unverified.
 
@@ -137,7 +138,7 @@ commit; never move an existing tag. Package script: `scripts/package_release.py`
 
 See `docs/roadmap/PROJECT-ROADMAP.md`. Headline: production-like FP validation with
 rule attribution, browser-driven WP flows, plugin-category staging, LiteSpeed test
-environment, installer upgrade path, performance comparisons for optional modules.
+environment, performance comparisons for optional modules.
 
 ## 14. Permission and authorization boundaries
 

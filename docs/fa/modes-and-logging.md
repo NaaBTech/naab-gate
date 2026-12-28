@@ -29,10 +29,10 @@ NaaB Gate از 3 حالت اجرای یکسان در **Apache 2.4** و **Nginx**
 
 ## پیکربندی در Nginx
 
-فایل `dist/nginx/naab-gate-mode.conf` را در `http {}` قرار دهید یا با `map $host $naab_mode` اختصاصی جایگزین کنید:
+فایل `dist/nginx/naab-gate-mode.conf` را در `http {}` قرار دهید یا با `map $server_name $naab_mode` اختصاصی جایگزین کنید. توجه: `$server_name` فقط اولین `server_name` هاست مجازی منطبق است؛ برای `server_name example.org *.example.org;` کلید `example.org` است، هاست wildcard-first روی `*.example.org` لفظی و catch-all روی `_` کلید می‌خورد. همین کلیدگذاری برای `hosts` در استثناها هم برقرار است (شکل‌های wildcard/`_` و نقطهٔ انتهایی پذیرفته می‌شوند):
 
 ```nginx
-map $host $naab_mode {
+map $server_name $naab_mode {
     default "blocking";
     staging.example.com "monitor";
     legacy.example.com "disabled";

@@ -57,6 +57,10 @@ Zero false positives are **not** claimed. Known collision classes are documented
 `docs/en/rule-reference.md` and the registry (search endpoints containing attack vocabulary,
 tools passing documented strings in GET, intentional public downloads named like backups).
 The mitigation is narrow, scoped exclusions — never disabling core categories or admin areas.
+NG-030 in particular matches pipe/semicolon lists whose item is a command word
+(`dog|cat`, `sort|head`, `;env`, `|find`, `;echo …`): its command list includes everyday
+words (env, echo, find, head, tail, ps, dig, eval, exec), so such filter values and
+shell-snippet search text are a known false-positive class.
 
 ## Appropriate use
 

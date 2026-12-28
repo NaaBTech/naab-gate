@@ -37,7 +37,7 @@ log format you add (do not add `%{Cookie}i` or body logging for firewall purpose
 
 ## Monitor (detection-only) mode and safe diagnostics
 
-NaaB Gate supports `monitor` mode (`NAAB_GATE_MODE:monitor` on Apache, `$naab_gate_mode`
+NaaB Gate supports `monitor` mode (`NAAB_GATE_MODE:monitor` on Apache, `$naab_mode`
 on Nginx) which evaluates rules, sets attribution markers with decision `would_block`, and
 allows requests to proceed without blocking. In `.htaccess`-only shared hosting, detection
 markers are still emitted internally, but structured log *collection* requires server/VHost

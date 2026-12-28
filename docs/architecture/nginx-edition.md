@@ -1,5 +1,10 @@
 # ADR — Nginx Edition
 
+> **Historical snapshot — superseded.** Numbers and architecture in this document
+> predate the current tree (execution modes, Nginx exclusions/installer, NG-030).
+> See `docs/roadmap/DEVELOPMENT-STATUS.md` and `CHANGELOG.md` [Unreleased] for current state.
+
+
 | Field | Value |
 |---|---|
 | Status | Accepted (implemented 2026-12-20) |

@@ -12,7 +12,7 @@ dedicated continuously monitored security mailbox — avoid putting sensitive de
 the subject line).
 
 Do not open a public issue for an undisclosed bypass. Include: affected version, exact
-request(s) demonstrating the issue against a stock Apache 2.4 + core block, and the
+request(s) demonstrating the issue against a stock Apache 2.4 + core block, or the generated Nginx edition (state which), and the
 expected vs actual result.
 
 False positives and detection gaps in normal operation are **not** vulnerabilities —

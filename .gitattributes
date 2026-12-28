@@ -14,3 +14,6 @@
 .gitignore text eol=lf
 LICENSE text eol=lf
 NOTICE text eol=lf
+*.csv text eol=lf
+*.htaccess text eol=lf
+SHA256SUMS text eol=lf

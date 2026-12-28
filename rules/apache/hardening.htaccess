@@ -19,7 +19,7 @@
 # is in docs/en/advanced.md.
 
 # --- 1. Deny web access to Apache config files (.htaccess/.htpasswd) ---
-<FilesMatch "^\.ht">
+<FilesMatch "(?i)^\.ht">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -32,7 +32,7 @@
 # --- 2. Deny web access to environment files ---
 # Template files (.env.example / .sample / .template) stay public,
 # matching core rule NG-018.
-<FilesMatch "^\.env(?!\.(example|sample|template)$)(\..*)?$">
+<FilesMatch "(?i)^\.envrc$|^\.env(?!\.(example|sample|template)(\.(txt|md|rst|dist))?$)(\..*)?~?$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -43,7 +43,7 @@
 </FilesMatch>
 
 # --- 3. Deny database dumps, backups and PHP error logs ---
-<FilesMatch "\.(sql|bak|old|orig|save)$|~$">
+<FilesMatch "(?i)\.(sql|bak|old|orig|save|swp|bz2|xz|zst)$|~$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -53,7 +53,7 @@
     </IfModule>
 </FilesMatch>
 
-<FilesMatch "^(error_log|php_errorlog)$">
+<FilesMatch "(?i)^(error_log|php_errorlog|debug\.log)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

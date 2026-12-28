@@ -122,14 +122,14 @@ class NginxExclusionsTests(unittest.TestCase):
         out1 = ng_excl.render_exclusions_maps(self.rules, cfg, "1.0.0")
         out2 = ng_excl.render_exclusions_maps(self.rules, cfg, "1.0.0")
         self.assertEqual(out1, out2)
-        self.assertIn(r"(?:example\.com)\|(?:GET)\|/search(?:/.*|$)", out1)
-        self.assertIn("map \"$host|$request_method|$uri\" $naab_excl_ng003 {", out1)
+        self.assertIn(r"(?i:(?:example\.com\.?)\|(?:GET))\|/search(?:/.*|$)", out1)
+        self.assertIn("map \"$server_name|$request_method|$uri\" $naab_excl_ng003 {", out1)
         # Verify compiled exclusion regex matches /search, /search/, /search/results,
         # and does NOT match /search-admin, wrong host, or wrong method.
         import re as _re
         pat = ng_excl._entry_to_map_pattern(cfg["exclusions"][0])
-        self.assertTrue(pat.startswith("~*"))
-        rx = _re.compile(pat[2:], _re.IGNORECASE)
+        self.assertTrue(pat.startswith("~^"))
+        rx = _re.compile(pat[1:])  # host/method (?i:...), path case-sensitive
         self.assertIsNotNone(rx.search("example.com|GET|/search"))
         self.assertIsNotNone(rx.search("example.com|GET|/search/"))
         self.assertIsNotNone(rx.search("example.com|GET|/search/results"))
@@ -152,7 +152,7 @@ class NginxExclusionsTests(unittest.TestCase):
         self.assertIn("# r2", out)
         self.assertIn("# r3", out)
         # Unrelated rules still emit default-only maps.
-        self.assertIn('map "$host|$request_method|$uri" $naab_excl_ng001 {\n    default "";\n}', out)
+        self.assertIn('map "$server_name|$request_method|$uri" $naab_excl_ng001 {\n    default "";\n}', out)
 
 
 class NginxInstallerTests(unittest.TestCase):
@@ -337,10 +337,10 @@ class NginxInstallerTests(unittest.TestCase):
 
     def test_apache_skip_short_circuit_math(self):
         htaccess = (ROOT / "dist" / "apache" / ".htaccess").read_text(encoding="utf-8")
-        # 29 core rules + 2 enforcement gates = S=31 on disabled guard.
-        self.assertIn("E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled,S=31]", htaccess)
+        # 30 core rules + 2 enforcement gates = S=32 on disabled guard.
+        self.assertIn("E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled,S=32]", htaccess)
         # First rule skips remaining 28 rules to land on monitor gate.
-        self.assertIn("E=NAAB_GATE_CATEGORY:malformed-request,S=28]", htaccess)
+        self.assertIn("E=NAAB_GATE_CATEGORY:malformed-request,S=29]", htaccess)
         # Redundant per-rule disabled checks are eliminated.
         self.assertEqual(htaccess.count("RewriteCond %{ENV:NAAB_GATE_DISABLE} !^1$"), 0)
         self.assertEqual(htaccess.count("RewriteCond %{ENV:NAAB_GATE_MODE} !^disabled$ [NC]"), 0)
@@ -354,9 +354,9 @@ class QualitySecurityAndMetadataTests(unittest.TestCase):
         self.assertEqual(report["tn"] + report["fp"], report["benign_cases"])
         self.assertEqual(report["precision"], 1.0)
         self.assertEqual(report["fpr"], 0.0)
-        self.assertEqual(report["tp"], 59)
-        self.assertEqual(report["fn"], 1)
-        self.assertEqual([e["id"] for e in report["fn_examples"]], ["MAL-059"])
+        self.assertEqual(report["tp"], 80)
+        self.assertEqual(report["fn"], 0)
+        self.assertEqual(report["fn_examples"], [])
         tp_by_id = {e["id"]: e["rule_ids"] for e in report["tp_examples"]}
         self.assertIn("NG-003", tp_by_id["MAL-012"])
         self.assertGreaterEqual(report["recall"], 0.95)

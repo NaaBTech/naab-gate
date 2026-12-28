@@ -12,13 +12,20 @@ The zip itself is byte-reproducible across OSes (fixed timestamps, LF line
 endings, fixed Unix creator system, symlink refusal).
 
 Usage:
-  python scripts/package_release.py [--output-dir DIR]
-  python scripts/package_release.py --verify   # build + extract + installer smoke test
+  python scripts/package_release.py [--output-dir DIR]        # build archive
+  python scripts/package_release.py --verify [--output-dir DIR]
+      # verify the EXISTING archive+MANIFEST+SHA256SUMS in DIR (writes
+      # nothing): hashes, version, exact member set, per-file hashes,
+      # then extraction + installer smoke test. A stale/corrupt/tampered
+      # artifact fails instead of being silently rebuilt over.
+  python scripts/package_release.py --build-and-verify [--output-dir DIR]
+      # build, then verify what was just built (CI on a fresh checkout)
 """
 import argparse
 import hashlib
 import json
 import pathlib
+import os
 import platform
 import subprocess
 import sys
@@ -82,6 +89,20 @@ PACKAGE_FILES = [
     "docs/fa/compatibility.md",
     "docs/fa/simple-guide.md",
     "docs/fa/nginx.md",
+    # Linked from README/packaged docs; without these the archive contains
+    # dead relative links.
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "docs/architecture/architecture-decision-record.md",
+    "docs/architecture/modes-logging-exclusions.md",
+    "docs/architecture/nginx-edition.md",
+    "docs/research/competitive-analysis.md",
+    "docs/research/documentation-parity.md",
+    "docs/research/false-positive-validation.md",
+    "docs/research/litespeed-compatibility.md",
+    "docs/research/wordpress-woocommerce-compatibility.md",
+    "docs/roadmap/DEVELOPMENT-STATUS.md",
+    "docs/roadmap/PROJECT-ROADMAP.md",
 ]
 
 
@@ -96,6 +117,16 @@ def archive_name():
 
 def _git_sha():
     try:
+        top = subprocess.check_output(
+            ["git", "rev-parse", "--show-toplevel"], cwd=str(ROOT),
+            text=True, stderr=subprocess.DEVNULL).strip()
+        if pathlib.Path(top).resolve() != ROOT.resolve():
+            return "unknown"  # ROOT is inside some other repository
+        dirty = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            cwd=str(ROOT), text=True, stderr=subprocess.DEVNULL).strip()
+        if dirty:
+            return "unknown (dirty tree)"  # bytes may not match HEAD
         return subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=str(ROOT), text=True, stderr=subprocess.DEVNULL
         ).strip()
@@ -124,13 +155,18 @@ def build(output_dir):
     if symlinked:
         raise SystemExit(f"package sources must not be symlinks (refusing to archive through them): {symlinked}")
     zip_path = output_dir / archive_name()
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    file_hashes = {}
+    tmp_zip = output_dir / (archive_name() + ".tmp")
+    with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for rel in PACKAGE_FILES:
             info = zipfile.ZipInfo(f"{prefix}/{rel}", date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3
             info.external_attr = 0o644 << 16
-            zf.writestr(info, (ROOT / rel).read_bytes().replace(b"\r\n", b"\n"))
+            payload = (ROOT / rel).read_bytes().replace(b"\r\n", b"\n")
+            file_hashes[rel] = hashlib.sha256(payload).hexdigest()
+            zf.writestr(info, payload)
+    os.replace(tmp_zip, zip_path)  # atomic: never leave a half-written archive
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     sums_path = output_dir / "SHA256SUMS"
     sums_path.write_text(f"{digest}  {archive_name()}\n", encoding="utf-8", newline="\n")
@@ -145,6 +181,7 @@ def build(output_dir):
         "builder_python": platform.python_version(),
         "builder_platform": platform.platform(),
         "file_count": len(PACKAGE_FILES),
+        "files": file_hashes,
         "runtime_dependencies": [],
         "sbom_note": "Zero third-party Python/PHP/DB runtime dependencies. Requires Apache 2.4 (mod_rewrite) or Nginx.",
     }
@@ -153,49 +190,184 @@ def build(output_dir):
     return zip_path, sums_path, digest
 
 
+class PackageError(Exception):
+    pass
+
+
+def _expected_members():
+    prefix = f"naab-gate-{version()}-apache"
+    return {f"{prefix}/{rel}" for rel in PACKAGE_FILES}
+
+
 def verify(zip_path):
-    """Extract the archive to a temp dir and smoke-test its installer."""
+    """Validate archive member set, extract, and smoke-test both installers."""
+    zip_path = pathlib.Path(zip_path)
+    if not zip_path.exists():
+        raise PackageError(f"archive does not exist: {zip_path}")
     with tempfile.TemporaryDirectory(prefix="naabpkg-") as td:
         work = pathlib.Path(td)
-        with zipfile.ZipFile(zip_path) as zf:
+        try:
+            zf_ctx = zipfile.ZipFile(zip_path)
+        except (zipfile.BadZipFile, OSError) as exc:
+            raise PackageError(f"archive is not a readable zip: {exc}") from exc
+        with zf_ctx as zf:
+            members = zf.namelist()
+            for name in members:
+                if name.startswith(("/", "\\")) or ".." in pathlib.PurePosixPath(name).parts:
+                    raise PackageError(f"unsafe archive member path: {name!r}")
+            if set(members) != _expected_members() or len(members) != len(set(members)):
+                extra = sorted(set(members) - _expected_members())
+                missing = sorted(_expected_members() - set(members))
+                raise PackageError(
+                    f"archive member set mismatch (extra={extra}, missing={missing})")
             zf.extractall(work)
         roots = [p for p in work.iterdir() if p.is_dir()]
-        assert len(roots) == 1, roots
+        if len(roots) != 1:
+            raise PackageError(f"expected exactly one top-level dir in archive, got {roots}")
         root = roots[0]
         for rel in PACKAGE_FILES:
-            assert (root / rel).exists(), f"missing in archive: {rel}"
+            if not (root / rel).exists():
+                raise PackageError(f"missing in archive: {rel}")
         installer = root / "scripts" / "install.py"
-        assert (root / "dist" / "apache" / ".htaccess").exists()
         target = work / "sample.htaccess"
         original = b"# BEGIN WordPress\r\nRewriteEngine On\r\n# END WordPress\r\n"
         target.write_bytes(original)
 
-        def run(*args):
-            p = subprocess.run([sys.executable, str(installer), *args],
-                               capture_output=True, text=True, encoding="utf-8")
-            assert p.returncode == 0, (args, p.stdout, p.stderr)
-            return p.stdout
+        def run(script, *args):
+            proc = subprocess.run([sys.executable, str(script), *args],
+                                  capture_output=True, text=True, encoding="utf-8")
+            if proc.returncode != 0:
+                raise PackageError(f"{script.name} {args} failed: {proc.stdout} {proc.stderr}")
+            return proc.stdout
 
-        run("install", "--target", str(target), "--yes")
-        out = run("status", "--target", str(target))
-        assert "installed: True" in out, out
-        run("remove", "--target", str(target), "--yes")
-        assert target.read_bytes() == original, "round-trip not byte-exact"
-    print("package verify: extraction + installer install/status/remove round-trip PASS")
+        run(installer, "install", "--target", str(target), "--yes")
+        out = run(installer, "status", "--target", str(target))
+        if "installed: True" not in out:
+            raise PackageError(f"installer status after install unexpected: {out}")
+        run(installer, "remove", "--target", str(target), "--yes")
+        if target.read_bytes() != original:
+            raise PackageError("installer round-trip not byte-exact")
+        # Nginx installer smoke: status against a sample conf (read-only).
+        sample_conf = work / "nginx.conf"
+        sample_conf.write_text(
+            "events {}\nhttp { server { listen 80; server_name example.com; } }\n",
+            encoding="utf-8")
+        out = run(root / "scripts" / "install_nginx.py", "status",
+                  "--nginx-conf", str(sample_conf))
+        if '"http_installed": false' not in out:
+            raise PackageError(f"nginx installer status unexpected: {out}")
+    print("package verify: member set + extraction + Apache/Nginx installer smoke PASS")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Build NaaB Gate release archive and manifest")
+def verify_existing(output_dir):
+    """Verify pre-existing archive + MANIFEST.json + SHA256SUMS. Writes nothing."""
+    output_dir = pathlib.Path(output_dir)
+    manifest_path = output_dir / "MANIFEST.json"
+    sums_path = output_dir / "SHA256SUMS"
+    zip_path = output_dir / archive_name()
+    for path in (manifest_path, sums_path, zip_path):
+        if not path.exists():
+            raise PackageError(
+                f"missing {path}; --verify checks existing artifacts and writes "
+                "nothing (use --build-and-verify to build first)")
+    stale = sorted(p.name for p in output_dir.glob("naab-gate-*.zip")
+                   if p.name != archive_name())
+    if stale:
+        raise PackageError(f"stale archive(s) in {output_dir}: {stale} (remove or archive them)")
+    # Anything else in the release dir (notes, stray downloads, temp
+    # files) would be published alongside the verified artifacts or mask
+    # which files were actually verified: flag it.
+    extra_files = sorted(p.name for p in output_dir.iterdir()
+                         if p.name not in {archive_name(), "MANIFEST.json", "SHA256SUMS"})
+    if extra_files:
+        raise PackageError(
+            f"unexpected file(s) in {output_dir}: {extra_files} "
+            "(release dir must contain only the archive, MANIFEST.json, SHA256SUMS)")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError, OSError) as exc:
+        raise PackageError(f"MANIFEST.json is not valid JSON: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise PackageError(
+            f"MANIFEST.json must be a JSON object, got {type(manifest).__name__}")
+    digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    checks = [
+        ("manifest version", manifest.get("version"), version()),
+        ("manifest archive", manifest.get("archive"), archive_name()),
+        ("manifest archive_sha256", manifest.get("archive_sha256"), digest),
+        ("manifest archive_size_bytes", manifest.get("archive_size_bytes"),
+         zip_path.stat().st_size),
+        ("manifest file_count", manifest.get("file_count"), len(PACKAGE_FILES)),
+    ]
+    for label, got, want in checks:
+        if got != want:
+            raise PackageError(f"{label} mismatch: {got!r} != {want!r}")
+    try:
+        sums = sums_path.read_text(encoding="utf-8").strip()
+    except (UnicodeDecodeError, OSError) as exc:
+        raise PackageError(f"SHA256SUMS is not readable UTF-8: {exc}") from exc
+    if sums != f"{digest}  {archive_name()}":
+        raise PackageError(f"SHA256SUMS mismatch: {sums!r} != '{digest}  {archive_name()}'")
+    file_hashes = manifest.get("files")
+    if not isinstance(file_hashes, dict) or not file_hashes:
+        raise PackageError("MANIFEST.json must contain a non-empty 'files' hash map")
+    if set(file_hashes) != set(PACKAGE_FILES):
+        raise PackageError("manifest per-file hash set does not match PACKAGE_FILES")
+    prefix = f"naab-gate-{version()}-apache"
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            for rel, want in file_hashes.items():
+                got = hashlib.sha256(zf.read(f"{prefix}/{rel}")).hexdigest()
+                if got != want:
+                    raise PackageError(f"per-file hash mismatch for {rel}")
+    except (zipfile.BadZipFile, KeyError, OSError) as exc:
+        raise PackageError(f"archive is not a readable zip: {exc}") from exc
+    # Stale-vs-source: when run inside the source tree, the archive must
+    # match the files currently on disk. An archive built before a source
+    # edit verifies against its own manifest but is stale; fail here.
+    if (ROOT / "rules" / "registry" / "rules.json").exists():
+        stale_vs_source = []
+        for rel in PACKAGE_FILES:
+            src = ROOT / rel
+            if not src.exists():
+                stale_vs_source.append(f"{rel} (missing on disk)")
+                continue
+            payload = src.read_bytes().replace(b"\r\n", b"\n")
+            if hashlib.sha256(payload).hexdigest() != file_hashes[rel]:
+                stale_vs_source.append(rel)
+        if stale_vs_source:
+            raise PackageError(
+                "archive is stale vs source tree (rebuild with "
+                f"--build-and-verify): {stale_vs_source}")
+    verify(zip_path)
+    print(f"package verify-existing: {archive_name()} sha256 {digest} PASS")
+    return zip_path
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Build/verify NaaB Gate release archive and manifest",
+        allow_abbrev=False)
     parser.add_argument("--output-dir", default=str(ROOT / "dist-release"))
-    parser.add_argument("--verify", action="store_true",
-                        help="also extract the archive and smoke-test its installer")
-    args = parser.parse_args()
-    zip_path, sums_path, digest = build(args.output_dir)
-    print(f"built {zip_path} ({zip_path.stat().st_size} bytes)")
-    print(f"sha256 {digest} -> {sums_path}")
-    if args.verify:
-        verify(zip_path)
-    return 0
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--verify", action="store_true",
+                       help="verify EXISTING archive+MANIFEST+SHA256SUMS (writes nothing)")
+    group.add_argument("--build-and-verify", action="store_true",
+                       help="build the archive, then verify it")
+    args = parser.parse_args(argv)
+    try:
+        if args.verify:
+            verify_existing(args.output_dir)
+            return 0
+        zip_path, sums_path, digest = build(args.output_dir)
+        print(f"built {zip_path} ({zip_path.stat().st_size} bytes)")
+        print(f"sha256 {digest} -> {sums_path}")
+        if args.build_and_verify:
+            verify_existing(args.output_dir)
+        return 0
+    except PackageError as exc:
+        print(f"package verify FAILED: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

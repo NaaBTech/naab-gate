@@ -27,8 +27,16 @@ import pathlib
 import re
 import sys
 import time
+import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import build as build_mod  # noqa: E402  (effective_pattern: shipped form)
+
+# False negatives that are known, documented signature gaps. Any FN whose
+# ID is not listed here fails the run: a NEW gap must never hide behind the
+# "documented" label. (MAL-059 pipe command injection was closed by NG-030.)
+KNOWN_FN_IDS = frozenset()
 REGISTRY = ROOT / "rules" / "registry" / "rules.json"
 MALICIOUS = ROOT / "tests" / "corpus" / "malicious.json"
 BENIGN = ROOT / "tests" / "corpus" / "benign.json"
@@ -44,10 +52,17 @@ def _extract_target(case, rule):
     target = rule["target"]
     if target == "QUERY_STRING":
         return path.split("?", 1)[1] if "?" in path else ""
-    if target in ("REQUEST_URI", "THE_REQUEST"):
+    if target == "REQUEST_URI":
+        # Apache %{REQUEST_URI} / Nginx $uri: decoded, normalized, path only
+        # (no query string). Percent-decode once to approximate both.
+        decoded = urllib.parse.unquote(path.split("?", 1)[0])
         if rule.get("apache_match") == "rule_pattern":
-            return path.split("?", 1)[0].lstrip("/")
-        return path
+            return decoded.lstrip("/")
+        return decoded
+    if target == "THE_REQUEST":
+        # Apache %{THE_REQUEST} is the raw request line; Nginx $request_uri
+        # is the raw target. Patterns are anchored to tolerate both.
+        return f"{case.get('method', 'GET')} {path} HTTP/1.1"
     if target == "REQUEST_METHOD":
         return case["method"]
     if target == "HTTP_COOKIE":
@@ -56,7 +71,7 @@ def _extract_target(case, rule):
         return headers.get("user-agent", "")
     if target == "HTTP_REFERER":
         return headers.get("referer", "")
-    return ""
+    raise ValueError(f"unknown rule target {target!r} (rule {rule.get('id')})")
 
 
 def _safe_div(num, den):
@@ -69,7 +84,7 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
     ben_ds = json.loads(pathlib.Path(ben_path).read_text(encoding="utf-8"))
 
     core_rules = [r for r in reg["rules"] if r["module"] == "core" and r["default_enabled"]]
-    compiled = [(r, re.compile(r["pattern"], re.IGNORECASE)) for r in core_rules]
+    compiled = [(r, re.compile(build_mod.effective_pattern(r), re.IGNORECASE | re.ASCII)) for r in core_rules]
 
     tp = tn = fp = fn = 0
     fp_examples = []
@@ -92,10 +107,16 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
     }
 
     for ds_name, ds in (("malicious", mal_ds), ("benign", ben_ds)):
+        seen_ids = set()
         for case in ds["cases"]:
             if not isinstance(case.get("expected_detect"), bool):
                 raise ValueError(
                     f"{ds_name} case {case.get('id')!r} missing explicit boolean 'expected_detect'")
+            if not case.get("id") or case["id"] in seen_ids:
+                raise ValueError(f"{ds_name} case has missing/duplicate id {case.get('id')!r}")
+            seen_ids.add(case["id"])
+            if not isinstance(case.get("path"), str) or not isinstance(case.get("method", "GET"), str):
+                raise ValueError(f"{ds_name} case {case['id']!r} missing string 'path'/'method'")
 
     for case in mal_ds["cases"]:
         expected = case["expected_detect"]
@@ -208,12 +229,15 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
         "recall": _safe_div(tp, tp + fn),
         "fpr": _safe_div(fp, fp + tn),
         "fnr": _safe_div(fn, fn + tp),
-        "detection_coverage": _safe_div(tp, len(mal_ds["cases"])),
+        "detection_coverage": _safe_div(tp, tp + fn),
         "tp_examples": tp_examples,
         "fp_examples": fp_examples,
         "fn_examples": fn_examples,
         "rules": rule_rows,
+        "unknown_fn_ids": sorted(e["id"] for e in fn_examples if e["id"] not in KNOWN_FN_IDS),
         "methodology_note": (
+            "Per-rule TP/FP are non-exclusive attributions (one case can credit "
+            "several rules) and do not sum to the aggregate. "
             "Independent Python re evaluation over finite synthetic corpora. "
             "Server-specific normalization (Apache/Nginx) is tested separately "
             "in tests/integration/. Do not generalize these numbers to unseen "
@@ -272,7 +296,7 @@ def write_reports(report, out_dir):
             f"| {row['id']} | {row['severity']}/{row['confidence']} | {row['category']} "
             f"| {row['tp']} | {row['fp']} | {row['avg_match_us']} |")
     if report["fn_examples"]:
-        md_lines += ["", "## Known False Negatives (Documented Signature Gaps)", ""]
+        md_lines += ["", "## False Negatives", ""]
         for ex in report["fn_examples"]:
             md_lines.append(f"- `{ex['id']}` ({ex['category']}): `{ex['path']}` — {ex['notes']}")
     if report["fp_examples"]:
@@ -288,7 +312,7 @@ def write_reports(report, out_dir):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Evaluate NaaB Gate rules on independent corpora")
+    parser = argparse.ArgumentParser(description="Evaluate NaaB Gate rules on independent corpora", allow_abbrev=False)
     parser.add_argument("--output-dir", default=None, help="write JSON/CSV/MD reports to this directory")
     parser.add_argument("--fail-on-fp", action="store_true", help="exit 1 if any benign case is falsely matched")
     args = parser.parse_args(argv)
@@ -298,10 +322,16 @@ def main(argv=None):
         f"Eval: TP={report['tp']} TN={report['tn']} FP={report['fp']} FN={report['fn']} "
         f"precision={report['precision']} recall={report['recall']} fpr={report['fpr']}")
     if report["fn_examples"]:
-        print("Documented FN gaps:", ", ".join(e["id"] for e in report["fn_examples"]))
+        print("FN gaps:", ", ".join(e["id"] for e in report["fn_examples"]),
+              "(known:", ", ".join(sorted(KNOWN_FN_IDS)) or "none", ")")
     if args.output_dir:
         paths = write_reports(report, args.output_dir)
         print("Wrote:", ", ".join(str(p) for p in paths))
+    if report["unknown_fn_ids"]:
+        print("FAIL: undocumented false negative(s):", report["unknown_fn_ids"],
+              "- fix the rule or add the ID to KNOWN_FN_IDS with a documented rationale",
+              file=sys.stderr)
+        return 1
     if args.fail_on_fp and report["fp"] > 0:
         print("FAIL: false positive(s) detected on benign corpus:", report["fp_examples"], file=sys.stderr)
         return 1

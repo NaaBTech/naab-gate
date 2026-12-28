@@ -70,7 +70,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_ng006_and_ng018_regression_cases(self):
         import re
-        by_id = {r["id"]: re.compile(r["pattern"], re.IGNORECASE) for r in self.data["rules"]}
+        by_id = {r["id"]: re.compile(build_mod.effective_pattern(r), re.IGNORECASE | re.ASCII) for r in self.data["rules"]}
         self.assertIsNotNone(by_id["NG-006"].search("id=1%20OR%201%3D1"))
         self.assertIsNotNone(by_id["NG-006"].search("user=admin%27%20OR%20%271%27%3D%271"))
         self.assertIsNone(by_id["NG-006"].search("filter=score%3D1"))
@@ -260,9 +260,10 @@ class InstallerTests(unittest.TestCase):
             self.assertIn(original, after)  # unrelated rules preserved verbatim
             self.assertEqual(install_mod.status(target)["installed"], True)
 
-            # second install must refuse (no duplicates)
-            with self.assertRaises(install_mod.InstallError):
-                install_mod.install(target, apply=True)
+            # second install upgrades/refreshes in place (no duplicate block)
+            plan = install_mod.install(target, apply=True)
+            self.assertIn("IN PLACE", plan)
+            self.assertEqual(target.read_text(encoding="utf-8").count("[CORE]"), 1)
 
             result = install_mod.remove(target, apply=True)
             self.assertTrue(result["backup"].exists())
@@ -445,8 +446,8 @@ class InstallerTests(unittest.TestCase):
 
     def test_naab_spelling_block_recognized_and_removable(self):
         # Canonical uppercase NAAB markers (the generated spelling): status
-        # must recognize them, duplicate install must refuse, and remove
-        # must work.
+        # must recognize them, install must upgrade in place (preserving
+        # position after the WordPress lines), and remove must work.
         with tempfile.TemporaryDirectory() as td:
             target = pathlib.Path(td) / ".htaccess"
             target.write_bytes(
@@ -455,8 +456,11 @@ class InstallerTests(unittest.TestCase):
             st = install_mod.status(target)
             self.assertTrue(st["installed"])
             self.assertEqual(st["version"], "1.0.0")
-            with self.assertRaises(install_mod.InstallError):
-                install_mod.install(target, apply=True)
+            plan = install_mod.install(target, apply=True)
+            self.assertIn("1.0.0 ->", plan)
+            upgraded = target.read_bytes()
+            self.assertTrue(upgraded.startswith(b"# WP\nRewriteEngine On\n# BEGIN NAAB GATE"))
+            self.assertEqual(upgraded.count(b"[CORE]"), 1)
             install_mod.remove(target, apply=True)
             self.assertEqual(target.read_bytes(), b"# WP\nRewriteEngine On\n")
 

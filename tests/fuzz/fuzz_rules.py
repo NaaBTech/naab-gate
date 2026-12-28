@@ -16,6 +16,7 @@ Usage:
 """
 import argparse
 import json
+import math
 import pathlib
 import random
 import re
@@ -25,6 +26,8 @@ import urllib.parse
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 REGISTRY = ROOT / "rules" / "registry" / "rules.json"
+sys.path.insert(0, str(ROOT / "scripts"))
+import build as build_mod  # noqa: E402  (effective_pattern: shipped form)
 
 TOKENS = [
     "hello", "world", "union", "select", "all", "or", "and", "sleep", "eval",
@@ -70,10 +73,16 @@ def mutate_string(rng):
 
 
 def run_fuzz(seed=42, iterations=1000, budget_ms=50.0):
+    if iterations <= 0:
+        raise ValueError("iterations must be > 0")
+    if not math.isfinite(budget_ms) or budget_ms <= 0:
+        raise ValueError("budget_ms must be a finite number > 0")
     rng = random.Random(seed)
     data = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    if not data.get("rules"):
+        raise ValueError("registry has no rules (refusing to fuzz an empty ruleset)")
     compiled = [
-        (r["id"], r["target"], re.compile(r["pattern"], re.IGNORECASE))
+        (r["id"], r["target"], re.compile(build_mod.effective_pattern(r), re.IGNORECASE | re.ASCII))
         for r in data["rules"]
     ]
     hit_counts = {rid: 0 for rid, _, _ in compiled}
@@ -93,6 +102,15 @@ def run_fuzz(seed=42, iterations=1000, budget_ms=50.0):
             if dt_ms > worst_ms:
                 worst_ms = dt_ms
                 worst_info = f"iter={i} rule={rid} target={target} len={len(sample)}"
+            if dt_ms > budget_ms:
+                # Re-measure best-of-5 before flagging: single-shot wall
+                # clock flakes under CPU contention; ReDoS stays slow.
+                best = dt_ms
+                for _ in range(5):
+                    t0 = time.perf_counter()
+                    rx.search(sample)
+                    best = min(best, (time.perf_counter() - t0) * 1000.0)
+                dt_ms = best
             if dt_ms > budget_ms:
                 slow_cases.append((i, rid, target, dt_ms, sample[:80]))
             if matched:
@@ -114,11 +132,15 @@ def run_fuzz(seed=42, iterations=1000, budget_ms=50.0):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Deterministic NaaB Gate rule fuzzer")
+    parser = argparse.ArgumentParser(description="Deterministic NaaB Gate rule fuzzer", allow_abbrev=False)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--iterations", type=int, default=1000)
     parser.add_argument("--budget-ms", type=float, default=50.0)
     args = parser.parse_args(argv)
+    if args.iterations <= 0:
+        parser.error("--iterations must be > 0")
+    if not math.isfinite(args.budget_ms) or args.budget_ms <= 0:
+        parser.error("--budget-ms must be a finite number > 0")
 
     report = run_fuzz(args.seed, args.iterations, args.budget_ms)
     print(

@@ -25,15 +25,15 @@ Use `scripts/install_nginx.py` (dry-run by default):
 
 ```bash
 python scripts/install_nginx.py discover
-python scripts/install_nginx.py install --conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf
+python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf
 # Review the plan, then apply with automatic backup, nginx -t check, and rollback on failure:
-python scripts/install_nginx.py install --conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes
+python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes
 # Reload is explicit and only runs after nginx -t succeeds:
-python scripts/install_nginx.py install --conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes --reload
+python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes --reload
 ```
 
 Other subcommands: `status`, `verify`, `remove` (also dry-run by default; pass `--yes` to apply).
-See `--help` for explicit paths, `--bots`, `--hardening`, and `--logging`.
+See `--help` for explicit paths, `--with-bots`, `--with-hardening`, and `--with-logging`.
 
 ## Manual installation
 
@@ -64,9 +64,16 @@ curl -o /dev/null -w "%{http_code}\n" https://YOUR-SITE/.env                    
 
 ## Execution modes and structured JSON logging
 
-Set `$naab_gate_mode` to `blocking` (default), `monitor` (logs `would_block` and allows
+Set `$naab_mode` to `blocking` (default), `monitor` (logs `would_block` and allows
 the request through without later rules blocking it), or `disabled`. Invalid values fail
-safe to `blocking`.
+safe to `blocking`. The mode map and exclusion maps are keyed on `$server_name`
+(the FIRST `server_name` of the matched vhost only — wildcard-first vhosts key
+on the literal `*.example.org`, a catch-all on `_`; exclusion `hosts` accept
+those spellings and trailing-dot forms; config-controlled vhost name), **not** the attacker-controlled `Host` header, so a
+spoofed Host cannot select `monitor`/`disabled` or a host-scoped exclusion on a
+default/wildcard vhost. Note: Nginx evaluates every rule `map` regex on every
+request (including `disabled` mode and excluded rules); `disabled` stops
+enforcement, not regex cost.
 
 Full JSON schema, privacy redaction (logs `$uri` without `$args`, no Cookie/Authorization/body),
 and trusted-proxy `set_real_ip_from` guidance: [modes-and-logging.md](modes-and-logging.md).
@@ -99,7 +106,7 @@ python scripts/build.py
 The compiler validates rule IDs against `rules/registry/rules.json`, rejects malformed
 hosts/methods/paths (including `..` and injection characters) and empty reasons, enforces
 segment boundaries when `path_prefix` has no trailing `/`, and produces deterministic
-`map "$host|$request_method|$uri" $naab_excl_ngXXX` rules in
+`map "$server_name|$request_method|$uri" $naab_excl_ngXXX` rules in
 `dist/nginx/naab-gate-exclusions-maps.conf`.
 
 ## Variable mapping (why semantics match)
@@ -107,9 +114,9 @@ segment boundaries when `path_prefix` has no trailing `/`, and produces determin
 | Registry target | Nginx variable | Note |
 |---|---|---|
 | `QUERY_STRING` | `$args` | Raw, undecoded query string |
-| `REQUEST_URI` | `$request_uri` | Raw original target incl. query string |
+| `REQUEST_URI` | `$uri` | Decoded, normalized path only (matches Apache `%{REQUEST_URI}`; encoded spellings like `/%2eenv` cannot bypass, query values never fire path rules) |
 | `THE_REQUEST` | `$request_uri` | Raw spelling preserved (encoded traversal/backslash/angle brackets) |
-| `REQUEST_URI` + `apache_match: rule_pattern` (NG-027) | `$uri` | Normalized decoded path only |
+| `REQUEST_URI` + `apache_match: rule_pattern` (NG-027) | `$uri` | Normalized decoded path only (same variable; Apache matches the per-directory local path) |
 | `HTTP_COOKIE` / `HTTP_USER_AGENT` / `HTTP_REFERER` | `$http_cookie` / `$http_user_agent` / `$http_referer` | Header values |
 | `REQUEST_METHOD` | `$request_method` | |
 

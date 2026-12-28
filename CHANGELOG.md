@@ -6,6 +6,92 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
 ## [Unreleased]
 
+## [1.1.1] — 2026-12-23
+
+Final-round adversarial audit fixes on top of the unpublished 1.1.0 tree
+(1.1.0 was never tagged or published; latest published release remains
+1.0.0). Shipped matching behavior changes, hence the version bump.
+
+### Fixed
+
+- **Encoded-spelling expansion (`scripts/build.py`):** raw-target patterns
+  now expand letters to both encoded cases (`a` -> `(?:a|%61|%41)`, closing
+  `%55nion`), escaped and unescaped literal punctuation to `(?:char|%XX)`
+  (closing `union%28select`, `union%2f%2a%2a%2fselect`, `globals%3d1`),
+  `\d`/`\w` to their exact encoded sets, and positive character classes to
+  `(?:[class]|%<exact-hex-set>)` (never any-encoded-byte). Negated classes
+  and lookbehinds are left unexpanded; `\+` still denotes the query-string
+  space spelling, not a literal plus.
+- **SQL separators (NG-003/004/005/006/011/027/103):** inline comments are
+  now `/\*[^*]{0,1000}(?:\*(?!/)[^*]{0,1000})*\*/` (asterisks allowed
+  inside, 1000 non-asterisk chars between asterisks; a total-length
+  `{0,1000}` group bound does not compile under PCRE2 when the separator
+  repeats — verified against Apache — and the 1.1.0 entry below misstated
+  the old bound as `{0,20}`, it was `[^*/]{0,200}`), bounded `--`/`#`
+  line comments (200 chars) are
+  separators, the separator is optional after `union*/`, and
+  `union(all select` / `union all(select` match.
+- **NG-006:** parenthesized tautologies (`or((1=1))`), `or 1 in(1)`,
+  `!=`/`<>`/`<=>`/`<=`/`>=`/`==`, hex (`0x1`), signed/decimal operands,
+  `xor`/`||`/`&&` operators, and `%XX` inside quoted operands.
+- **NG-009/027:** handler assignment allows `+`/`%0c` before `=` and no
+  longer crosses `&`/`;` (a handler in a later query parameter is not a
+  match); 192-char window documented as the padding bound.
+- **NG-002/016:** dot-pair boundary — `wait...`, `price=100..`, and
+  `hello.../world` pass; `../../`, `.../`, and `....//` still block.
+- **NG-012:** `data:text/plain;base64,...` and `data:,...` forms match;
+  `metadata:` no longer matches NG-008/NG-012.
+- **NG-030:** optional path prefix (`/bin/`, `/usr/bin/`, `./`), optional
+  `(`/`{`, single encoded `&` (`%26`) separator, and an extended command
+  list (env, printenv, pwd, hostname, echo, find, grep, head, tail,
+  base64, ps, zsh, dash, node, ruby, awk, sed, chmod, rm, openssl, dig,
+  nslookup, eval, exec). Pipe/semicolon lists containing a command word
+  (`dog|cat`, `;env`) are a documented false-positive class.
+- **NG-008:** tab/LF/CR between every letter of `javascript`/`vbscript`/
+  `data`/`text`/`html`, entity colons (`&colon;`, `&#00058;`, `&#x003a;`),
+  and a word-character prefix boundary (`metadata:text/html` passes).
+- **False-positive boundaries:** NG-013 `darwin.ini`/`reboot.ini` and
+  `etc/hostsfile` pass; NG-005 `information_schema2` passes; NG-021 no
+  longer blocks standalone `.bz2`/`.xz`/`.zst` or keyword-prefixed product
+  archives (`backup-plugin.zip`, `database-exporter.zip`,
+  `dump-truck-manual.zip`) while `site-backup-2026.tar.gz` and
+  `database-backup.zip` still block; NG-013/018 allow
+  `.env.production.example` and `.env.example.json` (`.env.example.local`
+  still blocks); NG-101 token boundaries (`HydraBrowser` passes,
+  `sqlmap/1.0` blocks).
+- **Path trailing hardening:** NG-018–023/028 accept `;` and backslash
+  trailing forms; NG-029 matches `%5c` in the path; NG-017 matches
+  overlong `%c0%bc`/`%c0%be` and `%u003c`/`%u003e`. NG-017/NG-029
+  compatibility notes corrected (path-only inspection).
+- **Apache installer upgrade:** `install` replaces an existing core block
+  in place at its current position (plan states old -> new version; mode/
+  exclusion lines above it stay above it) instead of refusing and forcing
+  remove+reinstall. `status` reports non-core (bots/hardening/wordpress/
+  logging) block versions; bots-only state is reported correctly and its
+  enforcement line no longer triggers a spurious stranded-mode warning.
+- **Nginx installer:** dry-run plan lists every install-dir create/
+  overwrite; a customized `naab-gate-mode.conf` or exclusions map is
+  preserved on reinstall unless `--force`; warns when more than one
+  server block exists (only the first is protected); status/remove use
+  same-file alias detection; an explicit `--binary` must identify as
+  nginx (`-v` output), rejecting e.g. `/bin/true`.
+- **Nginx exclusions:** `*.example.org` and `_` host keys accepted
+  (matched literally against the first `server_name`), trailing-dot
+  hostnames normalized; first-`server_name` semantics documented in
+  generated headers and EN/FA docs.
+- **Package verification:** `--verify` now fails when the archive is stale
+  vs the source tree, requires the manifest `files` map and an object
+  manifest, reports decode errors as package errors (no tracebacks), and
+  flags extra files in the release directory.
+- **Tooling:** regex-safety/fuzz reject `nan`/`inf` budgets and empty
+  registries; evaluator compiles with `re.ASCII`; CI actions are pinned
+  to full commit SHAs (Dependabot keeps them updated).
+- **Corpora:** malicious/benign evaluation corpora expanded 60+60 -> 80+80
+  with the bypass and false-positive cases above; evaluation remains
+  `TP=80 TN=80 FP=0 FN=0` on the shipped corpora.
+
+## [1.1.0] — 2026-12-23
+
 ### Added
 
 - **Execution modes (`blocking`, `monitor`, `disabled`)** for both Apache and Nginx via
@@ -80,6 +166,50 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 - Updated `README.md`, `docs/fa/README.md`, and EN/FA `nginx`, `configuration`,
   `logging`, `limitations`, `performance`, and `compatibility` docs to match.
 
+### Security fixes (deep review, 2026-12-23)
+
+- **Encoded-letter bypass closed:** raw-target rules (query string, request
+  line, cookie, referer) are written in decoded form and now expanded at build
+  time so any single percent-encoded keyword letter (`%75nion`, `<%73cript>`,
+  `%65tc/passwd`) matches — PHP decodes the query string once before the app
+  sees it, so these previously bypassed NG-002…NG-013 entirely.
+- **Nginx sensitive-file parity:** `REQUEST_URI` rules now map to `$uri`
+  (decoded/normalized path, like Apache) instead of raw `$request_uri`;
+  encoded spellings (`/%2eenv`, `/.git%2fconfig`) no longer bypass, and path
+  rules no longer fire on query-string values.
+- **Mode/exclusion key hardening:** Nginx mode and exclusion maps are keyed on
+  `$server_name` (config-controlled) instead of the attacker-controlled
+  `Host` header (`$host`).
+- **New rule NG-030** (shell command injection in query string) and widened
+  signatures: SQL `UNION DISTINCT SELECT`, conditional comments
+  (`/*!50000union*/`), line-comment separators, `get_lock`, tautology
+  `like`/`in`/comparison forms, `data:text/html` + `vbscript:` + entity-colon
+  schemes, additional PHP wrappers (`phar://`, `zip://`, `data://`, `glob://`),
+  mixed-encoding traversal (`.%2e/`), `.envrc`, `.git-credentials`,
+  `debug.log`/`error_log`, editor swap/backup suffixes. NG-017/NG-029 are now
+  scoped to the request path (encoded `<>`/backslash in search queries no
+  longer false-positives).
+- **Installer safety:** Nginx installer same-file alias detection
+  (symlink/relative paths), backups/temp files kept out of `sites-enabled/*`
+  include globs, explicit `--binary` typo is a hard error, `--install-dir`
+  config-injection validation, stream/mail `server {}` context refusal,
+  duplicate-include detection for all shipped files/globs; Apache installer
+  stranded mode/exclusion-line warning, symlink-atomic writes, `O_EXCL`
+  backups, lost-update recheck, logging-marker recognition, `status` exit
+  code on malformed files. Both installers reject abbreviated flags.
+- **Tooling gates that actually gate:** `package_release.py --verify` now
+  verifies the *existing* archive/MANIFEST/SHA256SUMS (writing nothing;
+  `--build-and-verify` for fresh checkouts) with exact member set and
+  per-file hashes; evaluator fails on undocumented false negatives;
+  soak test fails on errors/missed attacks/dead server; bench RPS counts
+  completed requests and fails on phase errors; `build.py`/`check_links.py`
+  reject unknown flags; registry validation rejects empty/no-op registries,
+  unknown fields, non-boolean `default_enabled`, and PCRE-hostile patterns.
+- **Docs/CI:** fixed documented Nginx installer flags (`--nginx-conf`,
+  `--with-*`) and mode variable name (`$naab_mode`) in EN/FA; CI jobs gained
+  timeouts, concurrency cancellation, env-passed dispatch inputs, and
+  `persist-credentials: false`.
+
 ### Known limitations (unchanged)
 
 - No POST-body, upload, JSON, or XML body inspection in core (`.htaccess` / Nginx map).
@@ -91,10 +221,11 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
   `redirect_*` fields in your log shipper.
 - LiteSpeed Enterprise and OpenLiteSpeed remain **unverified**.
 - Production-like long-duration false-positive soak remains outstanding.
-- Independent evaluation (`TP=59 TN=60 FP=0 FN=1`, `recall=0.9833`, `precision=1.0`,
-  `fpr=0.0`) retains 1 documented signature gap: `MAL-059` (pipe command injection
-  without file path — generic `|cmd` matching risks false positives on legitimate API
-  filters such as `fields=name|id`).
+- Independent evaluation now `TP=60 TN=60 FP=0 FN=0` on the shipped corpora:
+  the former documented gap `MAL-059` (pipe command injection) is closed by the
+  new NG-030 rule (shell metacharacter + command word; pipe-filter values such
+  as `filter_color=red|blue` do not match). Finite-corpus numbers only — not a
+  real-world detection guarantee.
 
 ## [1.0.0] — 2026-12-21
 

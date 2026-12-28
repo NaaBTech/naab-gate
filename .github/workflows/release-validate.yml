@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_tag:
-        description: "Optional tag to cross-check against registry_version (e.g. v1.1.0)"
+        description: "Optional tag to cross-check against registry_version (e.g. v1.1.1)"
         required: false
         default: ""
 
@@ -17,9 +17,12 @@ jobs:
   validate-release:
     name: Full release validation and reproducible artifact build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install Apache httpd and Nginx
@@ -37,10 +40,12 @@ jobs:
           python tests/fuzz/fuzz_rules.py --seed 42 --iterations 1000 --budget-ms 50
           python scripts/evaluate_rules.py --fail-on-fp --output-dir eval-reports
       - name: Links and metadata consistency
+        env:
+          EXPECTED_TAG: ${{ inputs.expected_tag }}
         run: |
           python scripts/check_links.py
-          if [ -n "${{ inputs.expected_tag }}" ]; then
-            python scripts/validate_metadata.py --tag "${{ inputs.expected_tag }}"
+          if [ -n "$EXPECTED_TAG" ]; then
+            python scripts/validate_metadata.py --tag "$EXPECTED_TAG"
           else
             python scripts/validate_metadata.py
           fi
@@ -50,9 +55,10 @@ jobs:
           python tests/integration/run_nginx_tests.py --binary /usr/sbin/nginx
       - name: Build and verify reproducible distribution artifacts
         run: |
-          python scripts/package_release.py --verify --output-dir dist-release
+          python scripts/package_release.py --build-and-verify --output-dir dist-release
           cd dist-release && sha256sum -c SHA256SUMS
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: release-candidate-artifacts
           path: |

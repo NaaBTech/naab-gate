@@ -9,9 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       duration_s:
-        description: "Soak duration per engine in seconds"
+        description: "Soak duration per engine in seconds (1-600)"
         required: false
-        default: "30"
+        type: number
+        default: 30
 
 permissions:
   contents: read
@@ -20,9 +21,12 @@ jobs:
   soak:
     name: Controlled soak test (Apache & Nginx)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install Apache httpd and Nginx
@@ -30,9 +34,12 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apache2 nginx
       - name: Run Apache controlled soak
+        env:
+          DURATION_S: ${{ inputs.duration_s || 30 }}
         run: |
           python - <<'PY'
-          import pathlib, subprocess, sys, tempfile
+          import os, pathlib, subprocess, sys, tempfile
+          duration = str(max(1, min(600, int(float(os.environ.get("DURATION_S", "30"))))))
           sys.path.insert(0, "tests/integration")
           from apache_harness import ApacheInstance
           wd = pathlib.Path(tempfile.mkdtemp(prefix="naab-soak-ap-"))
@@ -43,7 +50,7 @@ jobs:
               rc = subprocess.call([
                   sys.executable, "tests/soak/soak_test.py",
                   "--base-url", inst.base_url,
-                  "--duration-s", "${{ inputs.duration_s || '30' }}",
+                  "--duration-s", duration,
                   "--concurrency", "4",
                   "--output", "soak-apache.json",
               ])
@@ -52,9 +59,12 @@ jobs:
               inst.stop()
           PY
       - name: Run Nginx controlled soak
+        env:
+          DURATION_S: ${{ inputs.duration_s || 30 }}
         run: |
           python - <<'PY'
-          import pathlib, subprocess, sys, tempfile
+          import os, pathlib, subprocess, sys, tempfile
+          duration = str(max(1, min(600, int(float(os.environ.get("DURATION_S", "30"))))))
           sys.path.insert(0, "tests/integration")
           from run_nginx_tests import NginxInstance
           wd = pathlib.Path(tempfile.mkdtemp(prefix="naab-soak-ng-"))
@@ -71,7 +81,7 @@ jobs:
               rc = subprocess.call([
                   sys.executable, "tests/soak/soak_test.py",
                   "--base-url", f"http://127.0.0.1:{inst.port}",
-                  "--duration-s", "${{ inputs.duration_s || '30' }}",
+                  "--duration-s", duration,
                   "--concurrency", "4",
                   "--output", "soak-nginx.json",
               ])
@@ -79,7 +89,8 @@ jobs:
           finally:
               inst.stop()
           PY
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: soak-reports
           path: |

@@ -50,10 +50,10 @@ When Apache routes PHP via `mod_actions` / `Action` CGI (e.g. `php-cgi.exe`), `a
 
 ## Nginx configuration
 
-Include `dist/nginx/naab-gate-mode.conf` in `http {}` (defaults to `"blocking"`), or replace it with your own `map $host $naab_mode` file to override globally or per virtual host:
+Include `dist/nginx/naab-gate-mode.conf` in `http {}` (defaults to `"blocking"`), or replace it with your own `map $server_name $naab_mode` file to override globally or per virtual host. Note `$server_name` is the FIRST `server_name` of the matched vhost only: for `server_name example.org *.example.org;` the key is `example.org`; a wildcard-first vhost keys on the literal `*.example.org` and a catch-all on `_`. The same first-name keying applies to exclusion `hosts` entries (wildcard/`_` spellings and trailing-dot forms are accepted there):
 
 ```nginx
-map $host $naab_mode {
+map $server_name $naab_mode {
     default "blocking";
     staging.example.com "monitor";
     legacy.example.com "disabled";

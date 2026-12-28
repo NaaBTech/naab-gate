@@ -37,9 +37,21 @@ def _expand(path):
     return path.replace("{{LONG_8200}}", "A" * 8200)
 
 
+# Malicious corpus IDs that are known, documented signature gaps; missed
+# attacks outside this set fail the soak verdict.
+KNOWN_FN_IDS = frozenset()
+
+
 def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
              mode="blocking", seed=42, log_file=None):
+    if not 0.0 <= attack_ratio <= 1.0:
+        raise ValueError("attack_ratio must be within [0, 1]")
+    if duration_s < 1 or concurrency < 1:
+        raise ValueError("duration_s and concurrency must be >= 1")
     parsed = urllib.parse.urlparse(base_url)
+    if parsed.username or parsed.password:
+        raise ValueError("base_url must not contain userinfo")
+    path_prefix = parsed.path.rstrip("/")
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
     use_tls = parsed.scheme == "https"
@@ -76,7 +88,7 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
                 case = rng.choice(malicious if is_attack else benign)
                 t0 = time.perf_counter()
                 try:
-                    conn.request(case["method"], _expand(case["path"]), headers=case.get("headers", {}))
+                    conn.request(case["method"], path_prefix + _expand(case["path"]), headers=case.get("headers", {}))
                     resp = conn.getresponse()
                     resp.read()
                     ms = (time.perf_counter() - t0) * 1000.0
@@ -127,6 +139,7 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
                     except Exception:
                         pass
                     conn = make_conn()
+                    time.sleep(0.05)  # backoff: a dead server must not hot-loop
         finally:
             conn.close()
 
@@ -175,7 +188,7 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Configurable NaaB Gate soak test runner")
+    parser = argparse.ArgumentParser(description="Configurable NaaB Gate soak test runner", allow_abbrev=False)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--duration-s", type=int, default=30)
     parser.add_argument("--concurrency", type=int, default=4)
@@ -189,6 +202,9 @@ def main(argv=None):
     if args.duration_s < 1 or args.concurrency < 1:
         print("duration-s and concurrency must be >= 1", file=sys.stderr)
         return 2
+    if not 0.0 <= args.attack_ratio <= 1.0:
+        print("attack-ratio must be within [0, 1]", file=sys.stderr)
+        return 2
     report = run_soak(
         args.base_url, args.duration_s, args.concurrency,
         args.attack_ratio, args.mode, args.seed, args.log_file)
@@ -196,7 +212,23 @@ def main(argv=None):
     if args.output:
         pathlib.Path(args.output).write_text(
             json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
-    return 1 if report["benign_blocked"] > 0 else 0
+    # Verdict: a soak that completed nothing, errored, false-blocked benign
+    # traffic, or missed undocumented attacks is a FAILURE, never a pass.
+    failures = []
+    if report["requests_completed"] == 0:
+        failures.append("no requests completed (server unreachable?)")
+    if report["errors"] > 0:
+        failures.append(f"{report['errors']} request error(s)")
+    if report["benign_blocked"] > 0:
+        failures.append(f"{report['benign_blocked']} benign request(s) blocked (FP)")
+    if args.mode == "blocking":
+        missed = [b["id"] for b in report["missed_attack_breakdown"]
+                  if b["id"] not in KNOWN_FN_IDS]
+        if missed:
+            failures.append(f"missed attack case(s): {missed}")
+    for failure in failures:
+        print(f"SOAK FAIL: {failure}", file=sys.stderr)
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

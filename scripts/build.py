@@ -22,10 +22,13 @@ Copied verbatim by the build:
 Usage: python scripts/build.py [--check]
   --check  validate only; fail if generated files differ from what is on disk.
 """
+import argparse
 import json
+import os
 import pathlib
 import re
 import sys
+import tempfile
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -54,6 +57,264 @@ TARGETS = {
 }
 META_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
+# Targets whose subject is the RAW (still percent-encoded) request text.
+# PHP decodes the query string (and cookie values) exactly once before the
+# application sees them, so a signature written in decoded form ("union")
+# must also match any single percent-encoded spelling ("%75nion",
+# "%55nion", "unio%6e", ...). build.py therefore expands literal
+# letters (both encoded cases), digits, escaped/unescaped literal
+# punctuation, \\d/\\w, and positive character classes in raw-target
+# patterns to their %XX spellings at generation time (see
+# expand_encoded); the registry stays readable and canonical.
+# REQUEST_URI rules match the decoded/normalized path on both editions
+# (Apache %{REQUEST_URI}, Nginx $uri), and REQUEST_METHOD / HTTP_USER_AGENT
+# are not percent-decoded by the backend, so they are not expanded.
+RAW_TARGETS = {"QUERY_STRING", "THE_REQUEST", "HTTP_COOKIE", "HTTP_REFERER"}
+_HEX = set("0123456789abcdefABCDEF")
+
+
+# Encoded-spelling alternatives for character classes / class escapes.
+# A decoded character c may arrive raw or as %XX; for a SET of characters
+# the %XX form is constrained to exactly the hex spellings of set members
+# (never "%[0-9a-f]{2}", which would match any encoded byte).
+_WORD_RANGES = [(0x30, 0x39), (0x41, 0x5A), (0x5F, 0x5F), (0x61, 0x7A)]
+_DIGIT_RANGES = [(0x30, 0x39)]
+# Unescaped punctuation that is a literal in regex syntax and decodes
+# meaningfully in PHP (%XX -> the character). Syntactic characters
+# ( ) | ? * + { } ^ $ . [ ] are never in this set: unescaped they are
+# regex operators, and literal uses in the registry are backslash-escaped.
+_LITERAL_PUNCT = set("/&;=<>:!'`~,-_@")
+
+
+def _hex_alt(ranges):
+    """Regex (without the leading %) matching the two hex digits of any
+    byte value in the given inclusive ranges, either hex-letter case."""
+    values = sorted({v for lo, hi in ranges for v in range(lo, hi + 1)})
+    by_high = {}
+    for v in values:
+        by_high.setdefault(v >> 4, []).append(v & 0xF)
+    parts = []
+    for high in sorted(by_high):
+        lows = by_high[high]
+        if len(lows) == 16:
+            parts.append(f"{high:x}[0-9a-fA-F]")
+            continue
+        # Split into contiguous runs of low nibbles, one class per run.
+        runs = []
+        for n in lows:
+            if runs and n == runs[-1][-1] + 1:
+                runs[-1].append(n)
+            else:
+                runs.append([n])
+        for run in runs:
+            if len(run) == 1:
+                c = f"{run[0]:x}"
+                parts.append(f"{high:x}[{c}{c.upper()}]" if c.isalpha()
+                             else f"{high:x}{c}")
+            elif run[0] <= 9 and run[-1] >= 10:
+                hi_c = f"{run[-1]:x}"
+                alpha = "aA" if run[-1] == 10 else f"a-{hi_c}A-{hi_c.upper()}"
+                parts.append(f"{high:x}[{run[0]:x}-9{alpha}]")
+            elif run[0] >= 10:
+                lo_c, hi_c = f"{run[0]:x}", f"{run[-1]:x}"
+                parts.append(f"{high:x}[{lo_c}-{hi_c}{lo_c.upper()}-{hi_c.upper()}]")
+            else:
+                parts.append(f"{high:x}[{run[0]:x}-{run[-1]:x}]")
+    if len(parts) == 1:
+        return parts[0]
+    return "(?:" + "|".join(parts) + ")"
+
+
+def _parse_class(pattern, i):
+    """Parse a [...] class at pattern[i]. Return (raw, ranges, ok):
+    raw is the verbatim class text, ranges the decoded-char ranges it
+    denotes, ok=False when the class must be left unexpanded (negated
+    classes, \\s/\\S/\\W/\\D members, POSIX classes, malformed)."""
+    n = len(pattern)
+    j = i + 1
+    if j < n and pattern[j] == "^":
+        # Negated class: an encoded spelling starts with '%', which is
+        # almost never a member of the negated set, so [^>] etc. already
+        # behave sensibly on raw text. Left alone (documented residual:
+        # [^A-Za-z0-9_] also matches the '%' of an encoded word char).
+        j += 1
+        if j < n and pattern[j] == "]":
+            j += 1
+        while j < n and pattern[j] != "]":
+            j += 2 if pattern[j] == "\\" else 1
+        return pattern[i:j + 1], None, False
+    if j < n and pattern[j] == "]":
+        j += 1
+    members = []  # list of (kind, value): kind 'char' (codepoint) or 'ranges'
+    ok = True
+    while j < n and pattern[j] != "]":
+        if pattern[j] == "\\" and j + 1 < n:
+            nxt = pattern[j + 1]
+            if nxt == "w":
+                members.append(("ranges", _WORD_RANGES)); j += 2; continue
+            if nxt == "d":
+                members.append(("ranges", _DIGIT_RANGES)); j += 2; continue
+            if nxt == "x" and j + 3 < n and pattern[j + 2] in _HEX and pattern[j + 3] in _HEX:
+                members.append(("char", int(pattern[j + 2:j + 4], 16))); j += 4; continue
+            if nxt.isalnum():
+                ok = False  # \s \S \W \D \b ...: leave the class alone
+                members.append(("char", ord(nxt))); j += 2; continue
+            members.append(("char", ord(nxt))); j += 2; continue
+        if pattern[j] == "[" and pattern[j + 1:j + 2] == ":":
+            ok = False
+        # Range x-y (a '-' that is not first/last and follows a char).
+        if (members and members[-1][0] == "char" and pattern[j] == "-"
+                and j + 1 < n and pattern[j + 1] != "]"):
+            hi_ch = pattern[j + 1]
+            if hi_ch == "\\":
+                ok = False
+                j += 1
+                continue
+            lo = members.pop()[1]
+            if lo > ord(hi_ch):
+                ok = False
+            members.append(("ranges", [(lo, ord(hi_ch))]))
+            j += 2
+            continue
+        members.append(("char", ord(pattern[j])))
+        j += 1
+    if j >= n:
+        return pattern[i:], None, False
+    raw = pattern[i:j + 1]
+    if not ok or not members:
+        return raw, None, False
+    # Only expand classes whose members are all ASCII alphanumerics,
+    # underscore, or literal punctuation with a meaningful %XX spelling.
+    ranges = []
+    for kind, value in members:
+        if kind == "ranges":
+            ranges.extend(value)
+        elif value < 0x80 and (chr(value).isalnum() or chr(value) in "_-./&;=<>:'`~,@!"):
+            ranges.append((value, value))
+        else:
+            return raw, None, False
+    # Patterns ship case-insensitive ([NC] / ~*), so [a-z] also denotes
+    # A-Z: the encoded form must include both encoded cases (%41 = 'A').
+    extra = []
+    for lo, hi in ranges:
+        for a_lo, a_hi, shift in ((0x61, 0x7A, -0x20), (0x41, 0x5A, 0x20)):
+            o_lo, o_hi = max(lo, a_lo), min(hi, a_hi)
+            if o_lo <= o_hi:
+                extra.append((o_lo + shift, o_hi + shift))
+    return raw, ranges + extra, True
+
+
+def expand_encoded(pattern):
+    """Expand literal chars in a raw-target pattern to also match %XX form.
+
+    Letters expand to both encoded cases ((?:a|%61|%41): %61 and %41 are
+    different spellings, not a case variant). Digits/_/-/. keep a single
+    encoding. Escaped literal punctuation (\\*, \\(, \\/, ...) and
+    unescaped literal punctuation (/ & ; = < > : ! ' ` ~ , -) expand to
+    (?:char|%XX), except when the registry already lists that %XX as the
+    next alternative ((?:=|%3d) stays as-is) and except \\ + , which in
+    query-string patterns denotes the '+'-as-space spelling, not a literal
+    plus (%2b decodes to '+', a different character). \\d / \\w expand
+    to the exact encoded digit/word sets; \\s, \\b, \\S, \\W, \\D
+    are left alone (patterns list %09/%0a/... explicitly where needed).
+    Positive character classes of alphanumerics/punctuation expand to
+    (?:[class]|%<hex-set>); negated classes are left alone (see
+    _parse_class). Syntactic characters (groups, alternation, quantifiers,
+    anchors, wildcard) are never expanded.
+    """
+    out = []
+    i, n = 0, len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = pattern[i + 1]
+            if nxt == "x" and i + 3 < n and pattern[i + 2] in _HEX and pattern[i + 3] in _HEX:
+                code = int(pattern[i + 2:i + 4], 16)
+                if 0x20 <= code <= 0x7E and pattern[i + 4:i + 8] != f"|%{code:02x}":
+                    out.append(f"(?:\\x{code:02x}|%{code:02x})")
+                else:
+                    out.append(pattern[i:i + 4])
+                i += 4; continue
+            if nxt == "d":
+                out.append(f"(?:[0-9]|%{_hex_alt(_DIGIT_RANGES)})"); i += 2; continue
+            if nxt == "w":
+                out.append(f"(?:[A-Za-z0-9_]|%{_hex_alt(_WORD_RANGES)})"); i += 2; continue
+            if nxt.isalnum() or nxt == "+":
+                # \s \b \S \W \D \A ... and \+ (QS space spelling).
+                out.append(pattern[i:i + 2]); i += 2; continue
+            # Escaped literal punctuation: \. \* \( \) \/ \- \_ \$ \| \[ ...
+            code = ord(nxt)
+            if pattern[i + 2:i + 6] == f"|%{code:02x}":
+                out.append(pattern[i:i + 2])
+            else:
+                out.append(f"(?:\\{nxt}|%{code:02x})")
+            i += 2; continue
+        if ch == "[":
+            raw, ranges, ok = _parse_class(pattern, i)
+            if ok:
+                out.append(f"(?:{raw}|%{_hex_alt(ranges)})")
+            else:
+                out.append(raw)
+            i += len(raw); continue
+        if ch == "%" and i + 2 < n and pattern[i + 1] in _HEX and pattern[i + 2] in _HEX:
+            out.append(pattern[i:i + 3]); i += 3; continue
+        if ch == "(" and pattern[i + 1:i + 2] == "?":
+            if pattern[i + 2:i + 3] == "<" and pattern[i + 3:i + 4] in ("=", "!"):
+                # Lookbehind: copy verbatim to its closing paren. Expanding
+                # inside would make it variable-length, which PCRE2 and
+                # Python re both reject. Registry lookbehinds are single
+                # character classes (boundary checks on the raw text).
+                j = i + 4
+                depth = 1
+                while j < n and depth:
+                    if pattern[j] == "\\":
+                        j += 2; continue
+                    if pattern[j] == "[":
+                        raw, _ranges, _ok = _parse_class(pattern, j)
+                        j += len(raw); continue
+                    if pattern[j] == "(":
+                        depth += 1
+                    elif pattern[j] == ")":
+                        depth -= 1
+                    j += 1
+                out.append(pattern[i:j]); i = j; continue
+            # Group prefix (?: (?= (?! (?i) (?i: ...: copy whole.
+            j = i + 2
+            if pattern[j:j + 1] in ("=", "!", ":"):
+                j += 1
+            else:
+                while j < n and (pattern[j].isalpha() or pattern[j] == "-"):
+                    j += 1
+                if pattern[j:j + 1] in (")", ":"):
+                    j += 1
+            out.append(pattern[i:j]); i = j; continue
+        if ch == "{":
+            j = pattern.find("}", i)
+            if j != -1 and re.fullmatch(r"\{\d*(,\d*)?\}", pattern[i:j + 1]):
+                out.append(pattern[i:j + 1]); i = j + 1; continue
+        if ch.isascii() and ch.isalpha():
+            out.append(f"(?:{ch}|%{ord(ch.lower()):02x}|%{ord(ch.upper()):02x})")
+            i += 1; continue
+        if ch.isascii() and ch.isdigit():
+            out.append(f"(?:{ch}|%{ord(ch):02x})"); i += 1; continue
+        if ch in _LITERAL_PUNCT:
+            code = ord(ch)
+            if pattern[i + 1:i + 5] == f"|%{code:02x}":
+                out.append(ch)  # registry already lists the %XX alternative
+            else:
+                out.append(f"(?:{ch}|%{code:02x})")
+            i += 1; continue
+        out.append(ch); i += 1
+    return "".join(out)
+
+
+def effective_pattern(rule):
+    """The pattern actually shipped/evaluated for a registry rule."""
+    pattern = rule.get("pattern", "")
+    if rule.get("target") in RAW_TARGETS and rule.get("apache_match") != "rule_pattern":
+        return expand_encoded(pattern)
+    return pattern
+
 
 def load_registry():
     with open(REGISTRY, encoding="utf-8") as fh:
@@ -71,12 +332,35 @@ def validate(data):
             f"bad registry_version {version!r} (expected semver-like X.Y.Z[-pre][+build]; "
             "it is embedded in generated marker lines)")
     rules = data.get("rules", [])
-    ids = [r.get("id", "") for r in rules]
+    if not isinstance(rules, list) or not rules:
+        errors.append("registry has no rules (refusing to generate a no-op firewall)")
+        return errors
+    if not any(isinstance(r, dict) and r.get("module") == "core" and r.get("default_enabled") is True
+               for r in rules):
+        errors.append("registry has no default-enabled core rules")
+    seen_target_pattern = set()
+    ids = [r.get("id", "") if isinstance(r, dict) else "" for r in rules]
     if len(ids) != len(set(ids)):
         dupes = sorted({i for i in ids if ids.count(i) > 1})
         errors.append(f"duplicate rule IDs: {dupes}")
     for rule in rules:
+        if not isinstance(rule, dict):
+            errors.append(f"rule entry is not an object: {rule!r:.80}")
+            continue
         rid = rule.get("id", "<missing>")
+        unknown = set(rule) - set(REQUIRED_FIELDS) - {"apache_match"}
+        if unknown:
+            errors.append(f"{rid}: unknown field(s) {sorted(unknown)} (typo would silently change rendering)")
+        if not isinstance(rule.get("default_enabled"), bool):
+            errors.append(f"{rid}: default_enabled must be a boolean, got {rule.get('default_enabled')!r}")
+        if not isinstance(rule.get("references"), list) or not rule.get("references"):
+            errors.append(f"{rid}: references must be a non-empty list")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(rule.get("last_reviewed", ""))):
+            errors.append(f"{rid}: last_reviewed must be YYYY-MM-DD, got {rule.get('last_reviewed')!r}")
+        for list_field in ("positive_examples", "negative_examples", "false_positive_scenarios"):
+            val = rule.get(list_field)
+            if not isinstance(val, list) or not all(isinstance(x, str) for x in val):
+                errors.append(f"{rid}: {list_field} must be a list of strings")
         for field in REQUIRED_FIELDS:
             if field not in rule or rule[field] in ("", None):
                 errors.append(f"{rid}: missing/empty field '{field}'")
@@ -101,6 +385,23 @@ def validate(data):
             if any(ch in str(rule.get(text_field, "")) for ch in "\r\n"):
                 errors.append(f"{rid}: {text_field} contains a newline (generated-config injection hazard)")
         pattern = rule.get("pattern", "")
+        if not isinstance(pattern, str) or not pattern:
+            errors.append(f"{rid}: pattern must be a non-empty string")
+            continue
+        if len(pattern) > 4096:
+            errors.append(f"{rid}: pattern is {len(pattern)} chars (cap 4096; ReDoS/review hazard)")
+        if pattern[0] in "!<>=-":
+            errors.append(f"{rid}: pattern starts with {pattern[0]!r} (Apache RewriteCond operator, not regex)")
+        if re.search(r"\$[A-Za-z_]", pattern):
+            errors.append(f"{rid}: pattern contains $name (Nginx map variable interpolation hazard)")
+        if "(?P<" in pattern or "(?<" in pattern.replace("(?<=", "").replace("(?<!", ""):
+            errors.append(f"{rid}: pattern contains a named capture (collides with generated Nginx variables)")
+        if "\\u" in pattern:
+            errors.append(f"{rid}: pattern contains \\u escape (PCRE2 does not support it; Apache would 500)")
+        key = (rule.get("target"), pattern)
+        if key in seen_target_pattern:
+            errors.append(f"{rid}: duplicate target+pattern already used by another rule")
+        seen_target_pattern.add(key)
         if " " in pattern or "\t" in pattern:
             errors.append(f"{rid}: pattern contains a literal space or tab (Apache config token would break)")
         if "#" in pattern:
@@ -113,14 +414,16 @@ def validate(data):
         if rid.startswith("NG-") and rule.get("exclusion_env") != expected_env:
             errors.append(f"{rid}: exclusion_env should be {expected_env}")
         try:
-            rx = re.compile(pattern, re.IGNORECASE)
+            # Examples are raw target strings, so validate against the
+            # effective (build-expanded) pattern that actually ships.
+            rx = re.compile(effective_pattern(rule), re.IGNORECASE | re.ASCII)
         except re.error as exc:
             errors.append(f"{rid}: pattern does not compile under Python re (smoke check): {exc}")
             continue
-        for ex in rule.get("positive_examples", []):
+        for ex in rule.get("positive_examples") if isinstance(rule.get("positive_examples"), list) else []:
             if not rx.search(ex):
                 errors.append(f"{rid}: POSITIVE example does not match: {ex[:80]!r}")
-        for ex in rule.get("negative_examples", []):
+        for ex in rule.get("negative_examples") if isinstance(rule.get("negative_examples"), list) else []:
             if rx.search(ex):
                 errors.append(f"{rid}: NEGATIVE example unexpectedly matches: {ex[:80]!r}")
         if not rule.get("positive_examples"):
@@ -192,9 +495,9 @@ def render_block(rules, version, optional):
             # Pattern matches the per-directory local path (no leading slash,
             # no query string) — see NG-027 rationale in the registry.
             # [NC] is required for parity with RewriteCond [NC] and Nginx ~*.
-            lines.append(f"RewriteRule {rule['pattern']} - [NC,{env_flags}{skip_rest}]")
+            lines.append(f"RewriteRule {effective_pattern(rule)} - [NC,{env_flags}{skip_rest}]")
         else:
-            lines.append(f"RewriteCond %{{{rule['target']}}} {rule['pattern']} [NC]")
+            lines.append(f"RewriteCond %{{{rule['target']}}} {effective_pattern(rule)} [NC]")
             lines.append(f"RewriteRule .* - [{env_flags}{skip_rest}]")
     lines.append("")
     lines.append("# Enforce decision for the first matched rule.")
@@ -216,12 +519,15 @@ def render_block(rules, version, optional):
     return "\n".join(lines) + "\n"
 
 
-# Registry target -> nginx variable. REQUEST_URI and THE_REQUEST both map to
-# $request_uri (raw, undecoded request target incl. query string) except
-# rule_pattern rules (NG-027), which match the normalized path only ($uri).
+# Registry target -> nginx variable. REQUEST_URI maps to $uri (decoded,
+# normalized path only) to match Apache %{REQUEST_URI} semantics: mapping it
+# to raw $request_uri let encoded spellings (/%2eenv) bypass the
+# sensitive-file rules while $uri was served, and fired those rules on
+# query-string values Apache never sees. THE_REQUEST stays raw
+# $request_uri (path+query, no method/protocol on Nginx).
 NGINX_TARGET_VARS = {
     "QUERY_STRING": "$args",
-    "REQUEST_URI": "$request_uri",
+    "REQUEST_URI": "$uri",
     "THE_REQUEST": "$request_uri",
     "HTTP_COOKIE": "$http_cookie",
     "REQUEST_METHOD": "$request_method",
@@ -247,12 +553,18 @@ def _nginx_excl_var(rule):
 def render_nginx_mode_default(version):
     lines = [
         f"# BEGIN NAAB GATE {version} [NGINX MODE DEFAULT]",
-        "# Include in http {} context. Override globally or per-host by replacing",
-        "# this include with your own map $host $naab_mode { ... } file.",
+        "# Include in http {} context. Override globally or per-vhost by replacing",
+        "# this include with your own map $server_name $naab_mode { ... } file.",
+        "# Keyed on $server_name (config-controlled), NOT $host (attacker-",
+        "# controlled Host header), so a spoofed Host cannot select monitor/",
+        "# disabled mode on a default_server / wildcard vhost.",
         "# Supported values: blocking (default) | monitor | disabled.",
         "# Any unknown or empty value fails safe to blocking.",
+        "# $server_name is the FIRST server_name of the matched vhost only",
+        "# (wildcard-first vhosts key on the literal *.example.org, a",
+        "# catch-all on _); add map entries for that first name per vhost.",
         "",
-        "map $host $naab_mode {",
+        "map $server_name $naab_mode {",
         '    default "blocking";',
         "}",
         "",
@@ -274,7 +586,7 @@ def render_nginx_maps(rules, version, optional):
     for rule in rules:
         lines.append(f"# {rule['id']} {rule['name']} [{rule['severity']}/{rule['confidence']}]")
         lines.append(f"map {_nginx_var(rule)} {_nginx_id_var(rule)} {{")
-        lines.append(f'    "~*{rule["pattern"]}" "{rule["id"]}";')
+        lines.append(f'    "~*{effective_pattern(rule)}" "{rule["id"]}";')
         lines.append('    default "";')
         lines.append("}")
         lines.append("")
@@ -360,8 +672,32 @@ def missing_companions(root=ROOT):
     return [str(src) for src, _dst in companion_sources(root) if not src.exists()]
 
 
-def main():
-    check_only = "--check" in sys.argv
+def _write_atomic(path, content):
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".naabgate-build-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(content.encode("utf-8"))
+            fh.flush()
+            os.fsync(fh.fileno())
+        # mkstemp creates 0600; generated configs must stay web-server readable.
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Validate the NaaB Gate registry and generate dist/ files",
+        allow_abbrev=False)
+    parser.add_argument("--check", action="store_true",
+                        help="validate only; fail if generated files differ from disk")
+    args = parser.parse_args(argv)
+    check_only = args.check
     data = load_registry()
     version = data.get("registry_version", "0.0.0")
     errors = validate(data)
@@ -383,6 +719,8 @@ def main():
         print(f"BUILD FAILED: {exc}")
         return 1
     excl_errors = nginx_exclusions.validate_exclusions(excl_data, {r["id"] for r in rules})
+    for warning in nginx_exclusions.exclusion_warnings(excl_data):
+        print(f"WARNING: {warning}", file=sys.stderr)
     if excl_errors:
         print("NGINX EXCLUSIONS VALIDATION FAILED:")
         for e in excl_errors:
@@ -412,8 +750,9 @@ def main():
     for src, dst_path in companion_sources():
         outputs[dst_path] = src.read_text(encoding="utf-8")
 
-    DIST.mkdir(parents=True, exist_ok=True)
-    NGINX_DIR.mkdir(parents=True, exist_ok=True)
+    if not check_only:
+        DIST.mkdir(parents=True, exist_ok=True)
+        NGINX_DIR.mkdir(parents=True, exist_ok=True)
     changed = []
     for path, content in outputs.items():
         # LF line endings for Apache/Nginx portability on Linux shared hosting.
@@ -426,7 +765,7 @@ def main():
             if not path.exists() or path.read_text(encoding="utf-8").replace("\r\n", "\n") != content:
                 changed.append(str(path))
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(content.encode("utf-8"))
+            _write_atomic(path, content)
     if check_only and changed:
         print("--check FAILED: generated files out of date:")
         for c in changed:

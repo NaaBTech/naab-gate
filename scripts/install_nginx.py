@@ -19,6 +19,14 @@ Features:
     newly created files if validation fails.
   - Never reloads Nginx implicitly: pass --reload explicitly (only runs after
     `nginx -t` succeeds).
+  - The dry-run plan lists every install-dir file that would be created or
+    overwritten. A customized naab-gate-mode.conf / exclusions map already
+    in the install dir is PRESERVED on reinstall (upgrade = remove +
+    install) unless --force is passed; the plan says so explicitly.
+  - Only the FIRST http-context server {} block receives the SERVER
+    include; the plan warns when more server blocks exist.
+  - An explicit --binary must identify as nginx (`-v` output containing
+    'nginx'); /bin/true and friends are rejected.
 
 Usage:
   python scripts/install_nginx.py discover [--binary PATH] [--nginx-conf PATH]
@@ -58,6 +66,10 @@ BOTS_HTTP_FILES = ["naab-gate-bots-maps.conf"]
 BOTS_SERVER_FILES = ["naab-gate-bots-server.conf"]
 HARDENING_SERVER_FILES = ["naab-gate-hardening.conf"]
 LOGGING_HTTP_FILES = ["naab-gate-logging.conf"]
+# Files a user legitimately customizes in the install dir (mode map,
+# compiled exclusions). On reinstall they are preserved when their
+# content differs from the shipped default, unless --force is given.
+PRESERVE_FILES = {"naab-gate-mode.conf", "naab-gate-exclusions-maps.conf"}
 
 COMMON_NGINX_CONFS = [
     "/etc/nginx/nginx.conf",
@@ -77,14 +89,53 @@ class NginxInstallError(Exception):
 
 
 def _version():
-    data = json.loads(REGISTRY.read_text(encoding="utf-8"))
-    return data["registry_version"]
+    try:
+        data = json.loads(REGISTRY.read_text(encoding="utf-8"))
+        return data["registry_version"]
+    except (OSError, ValueError, KeyError) as exc:
+        raise NginxInstallError(f"cannot read registry version from {REGISTRY}: {exc}") from exc
+
+
+def _same_file(a, b):
+    """True when two paths name the same file (symlink/relative alias)."""
+    a, b = pathlib.Path(a), pathlib.Path(b)
+    try:
+        if a.exists() and b.exists():
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    return a.resolve() == b.resolve()
 
 
 def find_nginx_binary(explicit=None):
     if explicit:
+        # An explicit --binary that does not resolve is a hard error, never
+        # a silent downgrade to "skip nginx -t / reload" with exit 0.
         p = pathlib.Path(explicit)
-        return str(p) if p.exists() else None
+        candidate = p if p.is_file() else None
+        if candidate is None and "/" not in explicit and "\\" not in explicit:
+            found = shutil.which(explicit)
+            candidate = pathlib.Path(found) if found else None
+        if candidate is None or not os.access(candidate, os.X_OK):
+            raise NginxInstallError(
+                f"--binary {explicit!r} is not an executable file; "
+                "refusing to continue without nginx -t validation")
+        # Identity check: an executable that is not nginx (e.g. /bin/true)
+        # would make `nginx -t` a no-op success and silently skip real
+        # validation. Real nginx prints "nginx version: ..." for -v.
+        try:
+            proc = subprocess.run([str(candidate), "-v"],
+                                  capture_output=True, text=True, timeout=10)
+            out = (proc.stdout or "") + (proc.stderr or "")
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise NginxInstallError(
+                f"--binary {explicit!r} could not be run for identity check: {exc}") from exc
+        if "nginx" not in out.lower():
+            raise NginxInstallError(
+                f"--binary {explicit!r} does not identify as nginx "
+                f"(-v output: {out.strip()[:80]!r}); refusing to treat it as "
+                "the nginx binary for -t validation/reload")
+        return str(candidate)
     found = shutil.which("nginx")
     if found:
         return found
@@ -116,6 +167,8 @@ def _read(path):
     path = pathlib.Path(path)
     if not path.exists():
         raise NginxInstallError(f"configuration file does not exist: {path}")
+    if not path.is_file():
+        raise NginxInstallError(f"configuration path is not a regular file: {path}")
     try:
         raw = path.read_bytes()
     except OSError as exc:
@@ -143,8 +196,11 @@ def _write_atomic(path, text_lf, eol):
     target = path.resolve() if path.is_symlink() else path
     tmp_path = None
     try:
+        tmp_dir = _backup_dir(target)
+        tmp_dir.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(
-            prefix=f".naabgate-{target.name}.", suffix=".tmp", dir=str(target.parent))
+            prefix=f".naabgate-{target.name}.", suffix=".tmp",
+            dir=str(tmp_dir))
         tmp_path = pathlib.Path(tmp_name)
         with os.fdopen(fd, "wb") as fh:
             fh.write(payload)
@@ -165,14 +221,44 @@ def _write_atomic(path, text_lf, eol):
         raise NginxInstallError(f"cannot write {path}: {exc}") from exc
 
 
+def _backup_dir(path):
+    """Directory for backups/temp files. Debian/Ubuntu include
+    /etc/nginx/sites-enabled/* with a bare glob, so a backup or temp file
+    left in that directory becomes live configuration (duplicate server
+    blocks). Keep them in a sibling .naabgate-backups/ directory instead."""
+    parent = pathlib.Path(path).resolve().parent
+    if parent.name == "sites-enabled":
+        return parent.parent / ".naabgate-backups"
+    return pathlib.Path(path).parent
+
+
 def _backup(path):
+    path = pathlib.Path(path)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    dst = pathlib.Path(str(path) + f".naabgate-backup-{stamp}")
+    backup_dir = _backup_dir(path)
     try:
-        shutil.copy2(path, dst)
+        backup_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise NginxInstallError(f"cannot create backup for {path}: {exc}") from exc
-    return dst
+        raise NginxInstallError(f"cannot create backup directory {backup_dir}: {exc}") from exc
+    for attempt in range(100):
+        suffix = f".naabgate-backup-{stamp}" + (f"-{attempt}" if attempt else "")
+        dst = backup_dir / (path.name + suffix)
+        try:
+            fd = os.open(dst, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            continue  # collision or pre-planted symlink: never follow/overwrite
+        except OSError as exc:
+            raise NginxInstallError(f"cannot create backup for {path}: {exc}") from exc
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(path.read_bytes())
+                fh.flush()
+                os.fsync(fh.fileno())
+            shutil.copymode(path, dst)
+        except OSError as exc:
+            raise NginxInstallError(f"cannot create backup for {path}: {exc}") from exc
+        return dst
+    raise NginxInstallError(f"cannot create backup for {path}: backup name collisions")
 
 
 def _is_marker_candidate(line):
@@ -298,7 +384,8 @@ def find_top_level_blocks(text, directive_name):
             first_word = header.split()[0] if header.split() else ""
             raw_line = text[line_start:i]
             indent = raw_line[:len(raw_line) - len(raw_line.lstrip(" \t"))]
-            stack.append((first_word, i, indent, depth))
+            parent = stack[-1][0] if stack else ""
+            stack.append((first_word, i, indent, depth, parent))
             token_buf.clear()
             depth += 1
             i += 1
@@ -306,9 +393,9 @@ def find_top_level_blocks(text, directive_name):
         if ch == "}":
             depth -= 1
             if stack:
-                name, open_idx, indent, open_depth = stack.pop()
+                name, open_idx, indent, open_depth, parent = stack.pop()
                 if name == directive_name:
-                    results.append((open_idx, i, indent, open_depth))
+                    results.append((open_idx, i, indent, open_depth, parent))
             token_buf.clear()
             i += 1
             continue
@@ -328,25 +415,51 @@ def _detect_duplicates(text):
         "naab-gate-server.conf",
         "naab-gate-mode.conf",
         "naab-gate-exclusions-maps.conf",
+        "naab-gate-bots-maps.conf",
+        "naab-gate-bots-server.conf",
+        "naab-gate-hardening.conf",
+        "naab-gate-logging.conf",
     )
-    for raw_line in text.splitlines():
-        line = raw_line.lstrip(" \t")
-        if not line or line.startswith("#"):
-            continue
-        if not re.match(r"^include\s+", line):
-            continue
+    # Join continuation lines so a split `include\n /path;` is still seen;
+    # strip comments first so commented-out includes do not false-positive.
+    uncommented = "\n".join(
+        line for line in text.splitlines() if not line.lstrip(" \t").startswith("#"))
+    for m in re.finditer(r"(?s)\binclude\s+([^;]+);", uncommented):
+        stmt = m.group(1)
         for needle in needles:
-            if needle in line and needle not in hits:
+            if needle in stmt and needle not in hits:
                 hits.append(needle)
+        # Glob include covering an install dir (e.g. include /etc/nginx/naab-gate/*.conf;)
+        if re.search(r"naab-gate[^;\s]*/\*", stmt) and "naab-gate/*.conf (glob)" not in hits:
+            hits.append("naab-gate/*.conf (glob)")
     return hits
 
 
 def _validate_log_path(log_path):
     if not isinstance(log_path, str) or not log_path.strip():
         raise NginxInstallError("log_path must be a non-empty string")
-    if any(ch in log_path for ch in "\r\n\t \"';#$"):
+    if any(ch in log_path for ch in "\r\n\t \"';#${}`") or \
+            any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in log_path):
         raise NginxInstallError(
-            f"invalid log_path {log_path!r} (contains whitespace, quote, ';', '#', '$', or control char)")
+            f"invalid log_path {log_path!r} (contains whitespace, quote, ';', '#', '$', brace, or control char)")
+
+
+def _validate_install_dir(install_dir):
+    """install_dir is interpolated into `include <dir>/...;` lines, so it
+    must be an absolute path free of config-injection characters."""
+    text = str(install_dir)
+    if any(ch in text for ch in "\r\n\t \"';#${}") or \
+            any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in text):
+        raise NginxInstallError(
+            f"invalid --install-dir {text!r} (contains whitespace or config-injection characters)")
+    path = pathlib.Path(text)
+    if not path.is_absolute():
+        # Nginx resolves relative includes against its prefix, not the cwd
+        # the files were written to: absolutize so both agree.
+        path = (pathlib.Path.cwd() / path).resolve()
+    if path.exists() and not path.is_dir():
+        raise NginxInstallError(f"--install-dir {text!r} exists and is not a directory")
+    return path
 
 
 def _build_http_block(version, install_dir, with_bots, with_logging):
@@ -486,12 +599,12 @@ def discover(binary=None, nginx_conf=None):
 def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gate",
                   with_bots=False, with_hardening=False, with_logging=False,
                   log_path="/var/log/nginx/naabgate-security.jsonl",
-                  binary=None, apply=False, reload_nginx=False):
+                  binary=None, apply=False, reload_nginx=False, force=False):
     if with_logging:
         _validate_log_path(log_path)
     nginx_conf = pathlib.Path(nginx_conf)
     server_path = pathlib.Path(server_conf) if server_conf else nginx_conf
-    install_dir = pathlib.Path(install_dir)
+    install_dir = _validate_install_dir(install_dir)
     version = _version()
 
     dist_files = _selected_dist_files(with_bots, with_hardening, with_logging)
@@ -505,7 +618,7 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
     if any(b["slot"] == "HTTP" for b in http_managed):
         raise NginxInstallError(
             f"NaaB Gate HTTP block already installed in {nginx_conf}; refusing duplicate.")
-    if server_path == nginx_conf:
+    if _same_file(server_path, nginx_conf):
         srv_text, srv_eol, srv_managed = http_text, http_eol, http_managed
     else:
         srv_text, srv_eol = _read(server_path)
@@ -515,7 +628,7 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
             f"NaaB Gate SERVER block already installed in {server_path}; refusing duplicate.")
 
     dupes = _detect_duplicates(http_text) + (
-        [] if server_path == nginx_conf else _detect_duplicates(srv_text))
+        [] if _same_file(server_path, nginx_conf) else _detect_duplicates(srv_text))
     if dupes:
         raise NginxInstallError(
             f"existing unmanaged NaaB Gate include(s) found ({sorted(set(dupes))}); "
@@ -526,13 +639,21 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
         raise NginxInstallError(
             f"expected exactly 1 http {{}} block in {nginx_conf}, found {len(http_blocks)}; "
             "use manual installation per docs/en/nginx.md.")
-    _h_open, h_close, h_indent, _h_depth = http_blocks[0]
+    _h_open, h_close, h_indent, _h_depth, _h_parent = http_blocks[0]
+    if _h_depth != 0:
+        raise NginxInstallError(
+            f"http {{}} block in {nginx_conf} is nested inside another block; "
+            "use manual installation per docs/en/nginx.md.")
 
     srv_blocks = find_top_level_blocks(srv_text, "server")
+    # Only http-context (or file-root, for sites-enabled snippets) server
+    # blocks are valid targets; a stream{}/mail{} server must never receive
+    # the HTTP enforcement snippet.
+    srv_blocks = [b for b in srv_blocks if b[4] in ("", "http")]
     if not srv_blocks:
         raise NginxInstallError(
-            f"no server {{}} block found in {server_path}; pass --server-conf pointing at a server config file.")
-    _s_open, s_close, s_indent, _s_depth = srv_blocks[0]
+            f"no http-context server {{}} block found in {server_path}; pass --server-conf pointing at a server config file.")
+    _s_open, s_close, s_indent, _s_depth, _s_parent = srv_blocks[0]
 
     http_snippet = _normalize_block_indent(
         _build_http_block(version, install_dir, with_bots, with_logging), h_indent + "    ")
@@ -540,7 +661,7 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
         _build_server_block(version, install_dir, with_bots, with_hardening, with_logging, log_path),
         s_indent + "    ")
 
-    if server_path == nginx_conf:
+    if _same_file(server_path, nginx_conf):
         # Insert bottom-to-top so earlier offsets remain valid.
         # s_close (inside server{}) is always after h_open (opening http{).
         new_http_text = _insert_before_brace(http_text, s_close, srv_snippet)
@@ -550,14 +671,39 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
         new_http_text = _insert_after_brace(http_text, _h_open, http_snippet)
         new_srv_text = _insert_before_brace(srv_text, s_close, srv_snippet)
 
+    # Per-file install-dir actions, computed before any change so the
+    # dry-run plan is exact: create / overwrite (backed up) / preserve.
+    file_actions = {}
+    for name in dist_files:
+        dst = install_dir / name
+        shipped = (DIST_NGINX / name).read_bytes().replace(b"\r\n", b"\n")
+        if not dst.exists():
+            file_actions[name] = "create"
+        elif dst.is_file() and dst.read_bytes().replace(b"\r\n", b"\n") == shipped:
+            file_actions[name] = "overwrite (identical to shipped; backup taken)"
+        elif name in PRESERVE_FILES and not force:
+            file_actions[name] = ("PRESERVE existing customized file "
+                                  "(differs from shipped default; pass --force to overwrite)")
+        else:
+            file_actions[name] = "OVERWRITE existing file (differs from shipped; backup taken)"
     plan = [
         f"{'APPLY' if apply else 'DRY RUN'}: install NaaB Gate {version} for Nginx",
         f"  install dir: {install_dir} ({len(dist_files)} file(s): {', '.join(dist_files)})",
+    ]
+    for name in dist_files:
+        plan.append(f"    {install_dir / name}: {file_actions[name]}")
+    plan += [
         f"  http {{}} include target: {nginx_conf}",
         f"  server {{}} include target: {server_path} (first server block of {len(srv_blocks)})",
         f"  options: bots={with_bots} hardening={with_hardening} logging={with_logging}",
         f"  reload after verify: {reload_nginx}",
     ]
+    if len(srv_blocks) > 1:
+        plan.append(
+            f"  WARNING: {len(srv_blocks)} http-context server {{}} blocks found in "
+            f"{server_path}; only the FIRST receives the NaaB Gate SERVER include "
+            "and is protected. Add the include to the other server blocks "
+            "manually (docs/en/nginx.md) or re-run with --server-conf per vhost.")
     if not apply:
         plan.append("  re-run with --yes to apply. Backups and automatic `nginx -t` rollback are enabled.")
         return "\n".join(plan)
@@ -570,17 +716,28 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
         install_dir.mkdir(parents=True, exist_ok=True)
         for name in dist_files:
             dst = install_dir / name
+            if file_actions[name].startswith("PRESERVE"):
+                plan.append(f"  preserved customized {dst} (not overwritten)")
+                continue
             if dst.exists():
                 backups[dst] = _backup(dst)
             else:
                 created_files.append(dst)
             _write_atomic(dst, (DIST_NGINX / name).read_text(encoding="utf-8").replace("\r\n", "\n"), "\n")
 
+        # Lost-update guard: refuse if either conf changed since reading.
+        if _read(nginx_conf)[0] != http_text:
+            raise NginxInstallError(f"{nginx_conf} changed on disk since it was read; re-run.")
+        if not _same_file(server_path, nginx_conf) and _read(server_path)[0] != srv_text:
+            raise NginxInstallError(f"{server_path} changed on disk since it was read; re-run.")
         backups[nginx_conf] = _backup(nginx_conf)
-        if server_path != nginx_conf:
+        if not _same_file(server_path, nginx_conf):
             backups[server_path] = _backup(server_path)
-            _write_atomic(server_path, new_srv_text, srv_eol)
+        # Write http (maps) before server (enforcement) so a crash between
+        # the two never leaves includes referencing undefined variables.
         _write_atomic(nginx_conf, new_http_text, http_eol)
+        if not _same_file(server_path, nginx_conf):
+            _write_atomic(server_path, new_srv_text, srv_eol)
 
         if found_bin:
             ok, out = _run_nginx_test(found_bin, nginx_conf)
@@ -624,7 +781,7 @@ def remove_nginx(nginx_conf, server_conf=None, binary=None, apply=False, reload_
 
     http_text, http_eol = _read(nginx_conf)
     new_http, removed_http = _remove_slot(http_text, "HTTP")
-    if server_path == nginx_conf:
+    if _same_file(server_path, nginx_conf):
         new_http, removed_srv = _remove_slot(new_http, "SERVER")
         new_srv, srv_eol = new_http, http_eol
     else:
@@ -647,10 +804,10 @@ def remove_nginx(nginx_conf, server_conf=None, binary=None, apply=False, reload_
     backups = {}
     found_bin = find_nginx_binary(binary)
     try:
-        if removed_http or (server_path == nginx_conf and removed_srv):
+        if removed_http or (_same_file(server_path, nginx_conf) and removed_srv):
             backups[nginx_conf] = _backup(nginx_conf)
             _write_atomic(nginx_conf, new_http, http_eol)
-        if server_path != nginx_conf and removed_srv:
+        if not _same_file(server_path, nginx_conf) and removed_srv:
             backups[server_path] = _backup(server_path)
             _write_atomic(server_path, new_srv, srv_eol)
         if found_bin:
@@ -687,9 +844,9 @@ def status_nginx(nginx_conf, server_conf=None):
             if b["slot"] == "HTTP":
                 result["http_installed"] = True
                 result["version"] = b["version"]
-            if server_path == nginx_conf and b["slot"] == "SERVER":
+            if _same_file(server_path, nginx_conf) and b["slot"] == "SERVER":
                 result["server_installed"] = True
-        if server_path != nginx_conf:
+        if not _same_file(server_path, nginx_conf):
             st, _ = _read(server_path)
             for b in find_managed_blocks(st):
                 if b["slot"] == "SERVER":
@@ -701,18 +858,18 @@ def status_nginx(nginx_conf, server_conf=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Safe NaaB Gate Nginx installer")
+    parser = argparse.ArgumentParser(description="Safe NaaB Gate Nginx installer", allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_disc = sub.add_parser("discover", help="read-only discovery of nginx binary and config")
+    p_disc = sub.add_parser("discover", allow_abbrev=False, help="read-only discovery of nginx binary and config")
     p_disc.add_argument("--binary", default=None)
     p_disc.add_argument("--nginx-conf", default=None)
 
-    p_stat = sub.add_parser("status", help="check installed NaaB Gate Nginx blocks")
+    p_stat = sub.add_parser("status", allow_abbrev=False, help="check installed NaaB Gate Nginx blocks")
     p_stat.add_argument("--nginx-conf", required=True)
     p_stat.add_argument("--server-conf", default=None)
 
-    p_inst = sub.add_parser("install", help="plan/apply NaaB Gate Nginx includes")
+    p_inst = sub.add_parser("install", allow_abbrev=False, help="plan/apply NaaB Gate Nginx includes")
     p_inst.add_argument("--nginx-conf", required=True)
     p_inst.add_argument("--server-conf", default=None)
     p_inst.add_argument("--install-dir", default="/etc/nginx/naab-gate")
@@ -723,15 +880,17 @@ def main(argv=None):
     p_inst.add_argument("--binary", default=None)
     p_inst.add_argument("--yes", action="store_true", help="apply changes (default: dry-run)")
     p_inst.add_argument("--reload", action="store_true", help="reload nginx only after nginx -t passes")
+    p_inst.add_argument("--force", action="store_true",
+                        help="overwrite customized naab-gate-mode.conf / exclusions map in install dir (default: preserve)")
 
-    p_rem = sub.add_parser("remove", help="remove NaaB Gate managed Nginx blocks")
+    p_rem = sub.add_parser("remove", allow_abbrev=False, help="remove NaaB Gate managed Nginx blocks")
     p_rem.add_argument("--nginx-conf", required=True)
     p_rem.add_argument("--server-conf", default=None)
     p_rem.add_argument("--binary", default=None)
     p_rem.add_argument("--yes", action="store_true", help="apply changes (default: dry-run)")
     p_rem.add_argument("--reload", action="store_true")
 
-    p_ver = sub.add_parser("verify", help="run `nginx -t` against the target config")
+    p_ver = sub.add_parser("verify", allow_abbrev=False, help="run `nginx -t` against the target config")
     p_ver.add_argument("--nginx-conf", required=True)
     p_ver.add_argument("--binary", default=None)
 
@@ -750,7 +909,7 @@ def main(argv=None):
                 install_dir=args.install_dir, with_bots=args.with_bots,
                 with_hardening=args.with_hardening, with_logging=args.with_logging,
                 log_path=args.log_path, binary=args.binary,
-                apply=args.yes, reload_nginx=args.reload))
+                apply=args.yes, reload_nginx=args.reload, force=args.force))
             return 0
         if args.command == "remove":
             print(remove_nginx(
