@@ -309,8 +309,12 @@ def verify(zip_path):
         # and masked a missing-registry archive), plus the exclusions
         # compiler and build check the docs tell archive users to run.
         sample_conf = work / "nginx.conf"
-        # Use writable temp paths for pid/logs so real `nginx -t` on Linux
-        # validates the generated config instead of failing on /run/nginx.pid.
+        # Use writable temp paths and an unprivileged loopback port so real
+        # `nginx -t` on Linux validates the generated config as non-root.
+        import socket as _socket
+        with _socket.socket() as _s:
+            _s.bind(("127.0.0.1", 0))
+            _port = _s.getsockname()[1]
         sample_text = (
             f'pid "{(work / "nginx.pid").as_posix()}";\n'
             f'error_log "{(work / "error.log").as_posix()}";\n'
@@ -318,7 +322,7 @@ def verify(zip_path):
             "http {\n"
             f'    access_log "{(work / "access.log").as_posix()}";\n'
             "    server {\n"
-            "        listen 80;\n"
+            f"        listen 127.0.0.1:{_port};\n"
             "        server_name example.com;\n"
             "    }\n"
             "}\n"
