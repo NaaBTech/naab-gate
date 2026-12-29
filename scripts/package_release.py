@@ -309,10 +309,20 @@ def verify(zip_path):
         # and masked a missing-registry archive), plus the exclusions
         # compiler and build check the docs tell archive users to run.
         sample_conf = work / "nginx.conf"
-        sample_text = ("events {}\nhttp {\n    server {\n"
-                       "        listen 80;\n"
-                       "        server_name example.com;\n"
-                       "    }\n}\n")
+        # Use writable temp paths for pid/logs so real `nginx -t` on Linux
+        # validates the generated config instead of failing on /run/nginx.pid.
+        sample_text = (
+            f'pid "{(work / "nginx.pid").as_posix()}";\n'
+            f'error_log "{(work / "error.log").as_posix()}";\n'
+            "events {}\n"
+            "http {\n"
+            f'    access_log "{(work / "access.log").as_posix()}";\n'
+            "    server {\n"
+            "        listen 80;\n"
+            "        server_name example.com;\n"
+            "    }\n"
+            "}\n"
+        )
         sample_conf.write_text(sample_text, encoding="utf-8")
         out = run(root / "scripts" / "install_nginx.py", "status",
                   "--nginx-conf", str(sample_conf))
