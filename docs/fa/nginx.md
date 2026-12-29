@@ -24,7 +24,7 @@ python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --ser
 python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes --reload
 ```
 
-زیرفرمان‌های دیگر: `status`، `verify` و `remove` (با `--yes` برای اعمال). این ابزار پشتیبان
+زیرفرمان‌های دیگر: `status` و `verify` فقط خواندنی‌اند (`--nginx-conf` لازم است و `--yes` ندارند)؛ `remove` به‌صورت پیش‌فرض dry-run است و با `--yes` اعمال می‌شود. این ابزار پشتیبان
 می‌گیرد، با `nginx -t` اعتبارسنجی می‌کند و در صورت خطا تغییرات را به‌صورت خودکار برمی‌گرداند.
 
 ## نصب دستی
@@ -39,7 +39,15 @@ include /path/to/naab-gate/dist/nginx/naab-gate-maps.conf;
 
 # داخل هر server {} برای محافظت:
 include /path/to/naab-gate/dist/nginx/naab-gate-server.conf;
+# اختیاری سخت‌گیری:
+# include /path/to/naab-gate/dist/nginx/naab-gate-hardening.conf;
+# اختیاری بات‌ها:
+# include /path/to/naab-gate/dist/nginx/naab-gate-bots-server.conf;
 ```
+
+نگاشت متغیرها: `QUERY_STRING` ← `$args`، `REQUEST_URI` ← `$uri` (مسیر رمزگشایی و
+نرمال‌شده)، `THE_REQUEST` ← `$request_uri` (شکل خام)، هدرها ←
+`$http_cookie`/`$http_user_agent`/`$http_referer`، متد ← `$request_method`.
 
 ```bash
 nginx -t && nginx -s reload
@@ -68,7 +76,9 @@ python scripts/build.py
 
 - همان محدودیت‌های نسخهٔ آپاچی: بدون بازرسی بدنهٔ POST، بدون امتیازدهی/محدودسازی نرخ.
 - قواعد طول (NG-015/024) فقط وقتی عمل می‌کنند که `large_client_header_buffers` بالا رفته باشد؛ در غیر این صورت خود Nginx با 414 رد می‌کند.
-- خط مبنای قبلی روی Nginx 1.31.11 و CI لینوکس تست شده است. تغییرات جدید v1.1 باید توسط جاب Nginx در CI لینوکس نیز تأیید شوند.
+- خط مبنای قبلی روی Nginx 1.31.11، اجرای محلی 2026-12-28 روی Nginx 1.24.0 و CI لینوکس برای درخت ادغام‌شدهٔ v1.1 تست شده است. درخت‌های 1.1.1/1.1.2 منتشرنشده‌اند و هنوز تأیید CI راه دور روی کامیت ادغام دقیق خود را می‌خواهند.
+- توجه: Nginx در هر درخواست همهٔ regexهای `map` را ارزیابی می‌کند، حتی در حالت `disabled` و برای قواعد استثناشده؛ `disabled` اجرا (enforcement) را متوقف می‌کند، نه هزینهٔ regex را.
+- فایل‌های اختیاری بات‌ها: `naab-gate-bots-maps.conf` داخل `http {}` و `naab-gate-bots-server.conf` داخل `server {}` (با `--with-bots`)؛ سخت‌گیری با `--with-hardening` و لاگ با `--with-logging` فعال می‌شوند.
 - LiteSpeed/OpenLiteSpeed همچنان **تأییدنشده**‌اند و ادعایی دربارهٔ آن‌ها نمی‌شود.
 
 جزئیات انگلیسی: `docs/en/nginx.md` و رکوردهای تصمیم: `docs/architecture/nginx-edition.md` و `docs/architecture/modes-logging-exclusions.md`.

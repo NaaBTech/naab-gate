@@ -36,8 +36,7 @@ Usage:
                                            [--with-hardening] [--with-logging]
                                            [--binary PATH] [--yes] [--reload]
   python scripts/install_nginx.py remove   --nginx-conf PATH [--server-conf PATH]
-                                           [--install-dir DIR] [--binary PATH]
-                                           [--yes] [--reload]
+                                           [--binary PATH] [--yes] [--reload]
   python scripts/install_nginx.py verify   --nginx-conf PATH [--binary PATH]
 """
 import argparse
@@ -88,12 +87,27 @@ class NginxInstallError(Exception):
     pass
 
 
+def _reject_duplicate_keys(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
 def _version():
     try:
-        data = json.loads(REGISTRY.read_text(encoding="utf-8"))
-        return data["registry_version"]
-    except (OSError, ValueError, KeyError) as exc:
+        data = json.loads(REGISTRY.read_text(encoding="utf-8"),
+                          object_pairs_hook=_reject_duplicate_keys)
+        version = data["registry_version"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         raise NginxInstallError(f"cannot read registry version from {REGISTRY}: {exc}") from exc
+    if not isinstance(version, str) or not re.fullmatch(_VERSION, version):
+        raise NginxInstallError(
+            f"registry_version {version!r} in {REGISTRY} is not a clean "
+            "semver token; refusing to embed it in generated markers")
+    return version
 
 
 def _same_file(a, b):
@@ -197,7 +211,11 @@ def _write_atomic(path, text_lf, eol):
     tmp_path = None
     try:
         tmp_dir = _backup_dir(target)
-        tmp_dir.mkdir(parents=True, exist_ok=True)
+        if tmp_dir.name == ".naabgate-backups":
+            tmp_dir.mkdir(parents=True, exist_ok=True)
+        elif not tmp_dir.is_dir():
+            raise NginxInstallError(
+                f"cannot write {path}: directory {tmp_dir} does not exist")
         fd, tmp_name = tempfile.mkstemp(
             prefix=f".naabgate-{target.name}.", suffix=".tmp",
             dir=str(tmp_dir))
@@ -226,10 +244,15 @@ def _backup_dir(path):
     /etc/nginx/sites-enabled/* with a bare glob, so a backup or temp file
     left in that directory becomes live configuration (duplicate server
     blocks). Keep them in a sibling .naabgate-backups/ directory instead."""
-    parent = pathlib.Path(path).resolve().parent
-    if parent.name == "sites-enabled":
-        return parent.parent / ".naabgate-backups"
-    return pathlib.Path(path).parent
+    given_parent = pathlib.Path(path).parent
+    resolved_parent = pathlib.Path(path).resolve().parent
+    # Either spelling counts: sites-enabled may be a symlink to a
+    # differently-named directory that nginx still globs as
+    # sites-enabled/*, and the resolved dir may be named sites-enabled
+    # while the given path is not.
+    if "sites-enabled" in (given_parent.name, resolved_parent.name):
+        return resolved_parent.parent / ".naabgate-backups"
+    return given_parent
 
 
 def _backup(path):
@@ -256,6 +279,10 @@ def _backup(path):
                 os.fsync(fh.fileno())
             shutil.copymode(path, dst)
         except OSError as exc:
+            try:
+                dst.unlink()  # never leave a partial/empty backup behind
+            except OSError:
+                pass
             raise NginxInstallError(f"cannot create backup for {path}: {exc}") from exc
         return dst
     raise NginxInstallError(f"cannot create backup for {path}: backup name collisions")
@@ -346,9 +373,10 @@ def find_top_level_blocks(text, directive_name):
     while i < n:
         ch = text[i]
         if ch == "\n":
+            # Do NOT clear token_buf: Allman-style configs put the '{'
+            # on the next line ("http\n{...}"), and the directive name
+            # must survive the newline. ';', '{' and '}' clear it.
             line_start = i + 1
-            if not in_single and not in_double:
-                token_buf.clear()
             i += 1
             continue
         if in_single:
@@ -457,6 +485,15 @@ def _validate_install_dir(install_dir):
         # Nginx resolves relative includes against its prefix, not the cwd
         # the files were written to: absolutize so both agree.
         path = (pathlib.Path.cwd() / path).resolve()
+    # The resolved path is what gets interpolated into include lines:
+    # a cwd containing a space/semicolon must not smuggle injection
+    # characters past the check on the given text.
+    resolved = path.as_posix()
+    if any(ch in resolved for ch in "\r\n\t \"';#${}") or \
+            any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in resolved):
+        raise NginxInstallError(
+            f"invalid --install-dir {text!r}: resolved path {resolved!r} "
+            "contains whitespace or config-injection characters")
     if path.exists() and not path.is_dir():
         raise NginxInstallError(f"--install-dir {text!r} exists and is not a directory")
     return path
@@ -677,6 +714,18 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
     for name in dist_files:
         dst = install_dir / name
         shipped = (DIST_NGINX / name).read_bytes().replace(b"\r\n", b"\n")
+        if dst.is_symlink():
+            # Following it would write outside the install dir (a
+            # dangling link reads as "create" in the plan) and rollback
+            # would orphan the created target. Refuse, like install.py.
+            raise NginxInstallError(
+                f"install-dir destination {dst} is a symlink to "
+                f"{dst.resolve()}; refusing to write through it "
+                "(remove the symlink or choose another --install-dir)")
+        if dst.exists() and not dst.is_file():
+            raise NginxInstallError(
+                f"install-dir destination {dst} exists and is not a "
+                "regular file; refusing to overwrite it")
         if not dst.exists():
             file_actions[name] = "create"
         elif dst.is_file() and dst.read_bytes().replace(b"\r\n", b"\n") == shipped:
@@ -782,6 +831,7 @@ def remove_nginx(nginx_conf, server_conf=None, binary=None, apply=False, reload_
     http_text, http_eol = _read(nginx_conf)
     new_http, removed_http = _remove_slot(http_text, "HTTP")
     if _same_file(server_path, nginx_conf):
+        srv_text = http_text
         new_http, removed_srv = _remove_slot(new_http, "SERVER")
         new_srv, srv_eol = new_http, http_eol
     else:
@@ -804,6 +854,12 @@ def remove_nginx(nginx_conf, server_conf=None, binary=None, apply=False, reload_
     backups = {}
     found_bin = find_nginx_binary(binary)
     try:
+        # Lost-update guard (mirrors install): refuse if either conf
+        # changed since it was read, instead of reverting the edit.
+        if _read(nginx_conf)[0] != http_text:
+            raise NginxInstallError(f"{nginx_conf} changed on disk since it was read; re-run.")
+        if not _same_file(server_path, nginx_conf) and _read(server_path)[0] != srv_text:
+            raise NginxInstallError(f"{server_path} changed on disk since it was read; re-run.")
         if removed_http or (_same_file(server_path, nginx_conf) and removed_srv):
             backups[nginx_conf] = _backup(nginx_conf)
             _write_atomic(nginx_conf, new_http, http_eol)

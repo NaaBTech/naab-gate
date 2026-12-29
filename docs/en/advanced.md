@@ -33,7 +33,7 @@ See logging.md for the full rationale and what not to log.
 The future Advanced edition is expected to follow the design proven by nG-SetEnvIf-class
 projects: `SetEnvIfExpr` rules set `NAAB_GATE_RULE`, a final authorization block denies, and
 the env var feeds logging — with a detection-only mode that logs without denying.
-**This tier is not implemented or tested in 1.1.1.** The sketch below is illustrative
+**This tier is not implemented or tested in 1.1.2.** The sketch below is illustrative
 of the shape only; treat any deployment of it as your own server engineering to validate:
 
 ```apache

@@ -93,6 +93,9 @@ def extract_targets(text):
     ref_defs = {}
     for m in re.finditer(r"^\[([^\]]+)\]:\s*(<[^>]+>|\S+)", cleaned, re.MULTILINE):
         ref_defs[m.group(1).strip().lower()] = m.group(2).strip("<>")
+    # Definitions are checked even when unused: a stale unused def is
+    # still a broken promise in the rendered source.
+    targets.extend(ref_defs.values())
     # Reference usages [text][ref] and shortcut [ref] (only when defined).
     for m in re.finditer(r"\[([^\]]+)\]\[([^\]]*)\]", cleaned):
         ref = (m.group(2) or m.group(1)).strip().lower()
@@ -126,11 +129,28 @@ _heading_cache = {}
 def _anchors_for(path):
     if path not in _heading_cache:
         anchors = set()
+        counts = {}
         try:
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-                m = re.match(r"^#{1,6}\s+(.*)$", line)
+            # Fenced code is not rendered: a "# heading" inside a fence
+            # is not an anchor. Setext (===/---) and HTML id/name are.
+            lines = _strip_code_fences(
+                path.read_text(encoding="utf-8", errors="replace")).splitlines()
+            for i, line in enumerate(lines):
+                heading = None
+                m = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
                 if m:
-                    anchors.add(_slugify(m.group(1)))
+                    heading = m.group(1)
+                elif line.strip() and i + 1 < len(lines) and \
+                        re.match(r"^(=+|-+)\s*$", lines[i + 1]):
+                    heading = line
+                if heading is not None:
+                    slug = _slugify(re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", heading))
+                    seen = counts.get(slug, 0)
+                    counts[slug] = seen + 1
+                    anchors.add(slug if seen == 0 else f"{slug}-{seen}")
+                for m in re.finditer(
+                        r"<[^>]+\b(?:id|name)\s*=\s*[\"']([^\"']+)[\"']", line):
+                    anchors.add(m.group(1).lower())
         except OSError:
             pass
         _heading_cache[path] = anchors
@@ -176,6 +196,12 @@ def main(argv=None):
                 continue
             checked += 1
             dest = (ROOT / rel.lstrip("/")) if rel.startswith("/") else (md.parent / rel)
+            if rel:
+                try:
+                    dest.resolve().relative_to(ROOT.resolve())
+                except ValueError:
+                    broken.append(f"{md.relative_to(ROOT)} -> {target} (escapes repository)")
+                    continue
             if rel and not _exists_case_sensitive(dest):
                 broken.append(f"{md.relative_to(ROOT)} -> {target}")
                 continue

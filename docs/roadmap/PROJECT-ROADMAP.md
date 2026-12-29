@@ -1,11 +1,21 @@
 # NaaB Gate — Project Roadmap
 
-Last updated: 2026-12-23. Canonical status snapshot lives in
+Last updated: 2026-12-28. Canonical status snapshot lives in
 `DEVELOPMENT-STATUS.md` (same folder). Release history lives in `CHANGELOG.md`.
 
 ## Released
 
-### 1.1.1 (2026-12-23) — finalized locally, pending commit/tag/publish
+### 1.1.2 (2026-12-28) — finalized locally, pending commit/tag/publish
+- Deep-review fixes on the unpublished 1.1.1 tree: encoded-boundary bypass
+  closure, wider SQL/XSS/shell/sensitive-file coverage, NG-001 multiline-form
+  FP fix, self-contained 75-member release archive with real Nginx smoke
+  verification, split oversized Nginx maps, installer/exclusions/tooling
+  hardening, EN/FA doc corrections (see CHANGELOG [1.1.2]).
+- 30 core rules + 3 optional bot rules. 1.1.0 and 1.1.1 were never tagged or
+  published; latest *published* release remains 1.0.0 until this tree is
+  committed, tagged `v1.1.2`, and released.
+
+### 1.1.1 (2026-12-23) — finalized locally, superseded by 1.1.2 (never published)
 - Everything in the unpublished 1.1.0 tree (execution modes, JSON logging, Nginx
   exclusions + safe installer, corpora/fuzz/evaluator, NG-030, `$uri`/`$server_name`
   Nginx hardening) plus the final-round adversarial audit fixes: encoded-spelling
@@ -14,18 +24,17 @@ Last updated: 2026-12-23. Canonical status snapshot lives in
   Nginx mode/exclusion preservation, package stale-vs-source verification, and
   SHA-pinned CI actions (see CHANGELOG).
 - 30 core rules + 3 optional bot rules. 1.1.0 was never tagged or published;
-  latest *published* release remains 1.0.0 until this tree is committed,
-  tagged `v1.1.1`, and released.
+  superseded by 1.1.2 before publication.
 
 ### 1.0.0 (2026-12-20) — latest published stable
-- Tag `v1.0.0` → `ea80694` (merge of PR #19, rebuilt from original `3dac636` after deep-audit
-  fixes and ASCII-digit cleanup); stable GitHub Release. The repository was made public on
+- Tag `v1.0.0` → `9057be7` (merge of PR #20; rebuilt/re-tagged from original
+  `3dac636` through `ea80694` after deep-audit fixes); stable GitHub Release. The repository was made public on
   2026-12-20 after the final-audit round (owner-authorized).
 - Apache 2.4 `.htaccess` + Nginx map/server editions generated from the same registry;
   29 core rules + 3 optional bot rules; guided interactive installer and one-page
   simple guides (EN/FA).
-- Verified on the rebuilt `v1.0.0` commit (`ea80694`): build consistency, 38/38 unit,
-  288/288 Apache integration, 269/269 Nginx integration, Linux CI + CodeQL green;
+- Verified on the rebuilt `v1.0.0` commit (`9057be7`): build consistency, 39/39 unit,
+  309/309 Apache integration, 290/290 Nginx integration, Linux CI + CodeQL green;
   WordPress 7.2 / WooCommerce 11.4.1 staging documented (56 recorded flows, zero confirmed
   false positives). *(Original `3dac636` tag: 27/27 unit, 258/258 Apache, 238/238 Nginx.)*
 - Carried-forward limitations stay explicit: production-like soak outstanding;

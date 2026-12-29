@@ -1,6 +1,6 @@
 {
   "product": "NaaB Gate",
-  "registry_version": "1.1.1",
+  "registry_version": "1.1.2",
   "last_reviewed": "2026-12-23",
   "notes": [
     "Canonical rule definitions for NaaB Gate. dist/apache files are generated from this registry by scripts/build.py; do not edit generated rule blocks by hand.",
@@ -8,24 +8,25 @@
     "Severity scale: critical > high > medium > low. Confidence scale: high > medium > low. Confidence describes how specific the signature is, not overall protection.",
     "Every rule is opt-out individually with an E-flag capture placed BEFORE the NaaB Gate block, e.g. RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1] (see docs/en/configuration.md). SetEnv is NOT the mechanism: mod_env applies it at fixup time, after per-directory rewrite has already run (verified on Apache 2.4.72).",
     "Apache mod_rewrite in .htaccess context cannot inspect the request body. No rule in this registry claims body inspection.",
-    "Raw-target rules (QUERY_STRING, THE_REQUEST, HTTP_COOKIE, HTTP_REFERER) are written in decoded form; scripts/build.py expands literal letters (both encoded cases), digits, literal punctuation, \\d/\\w, and positive character classes to also match their single percent-encoded spellings, because PHP decodes the query string once before the application sees it. Negated classes and lookbehinds are not expanded. REQUEST_URI rules match the decoded/normalized path on both editions (Apache %{REQUEST_URI}, Nginx $uri)."
+    "Raw-target rules (QUERY_STRING, THE_REQUEST, HTTP_COOKIE, HTTP_REFERER) are written in decoded form; scripts/build.py expands literal letters (both encoded cases), digits, literal punctuation, \\d/\\w, and positive character classes to also match their single percent-encoded spellings, because PHP decodes the query string once before the application sees it. Negated word-boundary classes ([^A-Za-z0-9_] and kin) expand to decoded-boundary form so encoded punctuation (%28union) still counts as a boundary; separator/content negated classes ([^>&;], [^'%], [^*]) and lookbehinds keep raw-text semantics. REQUEST_URI rules match the decoded/normalized path on both editions (Apache %{REQUEST_URI}, Nginx $uri)."
   ],
   "rules": [
     {
       "id": "NG-001",
-      "name": "Null byte or CRLF sequence in query string",
+      "name": "Null byte or CRLF header-injection sequence in query string",
       "category": "malformed-request",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:%00|%0d%0a|%0a%0d)",
+      "pattern": "(?:%00|(?:%0d%0a|%0a%0d)(?:%20|\\+|%09)*(?:[A-Za-z][A-Za-z0-9-]*:|%0d%0a|%0a%0d))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
-      "description": "Encoded NUL byte or CRLF pair inside the query string.",
-      "rationale": "NUL bytes were historically used to truncate strings in C-based layers; CRLF pairs in a value are the classic response-splitting/header-injection probe. Legitimate clients percent-encode CR/LF in free text, but a CRLF *pair* or NUL in a query value is not produced by normal form or link traffic.",
+      "description": "Encoded NUL byte, or a CRLF pair immediately followed by a header-like token (Name:) or a second CRLF pair, inside the query string.",
+      "rationale": "NUL bytes were historically used to truncate strings in C-based layers; a CRLF pair followed by a header token is the classic response-splitting/header-injection probe. A bare CRLF pair is NOT matched: browsers normalize textarea newlines to CRLF, so legitimate method=get forms with multiline text (message/address fields) submit %0D%0A routinely.",
       "compatibility_notes": "Some legacy applications pass binary data in query strings. exclude via the E-flag capture for NAAB_GATE_EXCLUDE_NG001 (see docs/en/configuration.md) for the affected location only.",
       "false_positive_scenarios": [
-        "Legacy export endpoints that embed binary blobs in GET parameters"
+        "Legacy export endpoints that embed binary blobs in GET parameters",
+        "Multiline GET text whose line after a CRLF starts with a word and a colon (e.g. 'Note: ...')"
       ],
       "exclusion_env": "NAAB_GATE_EXCLUDE_NG001",
       "references": [
@@ -33,14 +34,18 @@
       ],
       "positive_examples": [
         "file=report%00.pdf",
-        "next=%0d%0aSet-Cookie:x"
+        "next=%0d%0aSet-Cookie:x",
+        "next=%0d%0a%0d%0aInjected",
+        "x=%0a%0dLocation:https://evil.example"
       ],
       "negative_examples": [
         "q=hello%20world",
         "name=Jos%C3%A9",
-        "filter=price%3A10-20"
+        "filter=price%3A10-20",
+        "message=Hello%0d%0aWorld",
+        "address=Street+1%0d%0aTehran"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-002",
@@ -94,11 +99,11 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:^|/\\*!\\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|[^A-Za-z0-9_])union(?:\\*/(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()*|(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+|(?=/\\*!)|\\*/)(?:(?:all|distinct)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+)?(?:/\\*!\\d{0,6})?select(?:\\*/)?(?:[^a-zA-Z0-9_]|$)",
+      "pattern": "(?:(?:^|/\\*!\\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|[^A-Za-z0-9_])(?:union|intersect|except)(?:\\*/(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()*|(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+|(?=/\\*!)|\\*/)(?:(?:all|distinct)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+)?(?:/\\*!\\d{0,6})?select(?:\\*/)?(?:[^a-zA-Z0-9_]|$)|(?:;|%3b)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*(?:(?:drop|alter|truncate)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+(?:table|database|index|view)|insert(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+into|delete(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+from)(?![A-Za-z0-9_])|(?:\\(|%28)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*select(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+[^&]{0,200}?(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)from(?![A-Za-z0-9_]))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
-      "description": "UNION [ALL|DISTINCT] SELECT keyword sequence with whitespace, encoded whitespace, bounded inline/conditional SQL comments (up to 1000 non-asterisk chars between asterisks), bounded line comments (-- / # up to 200 chars before the newline), or parenthesis separators. Percent-encoded keyword letters and punctuation (either encoded case, decoded once by PHP) are matched via build-time expansion.",
+      "description": "UNION/INTERSECT/EXCEPT [ALL|DISTINCT] SELECT keyword sequence, stacked-query DML/DDL after a semicolon, or a parenthesized SELECT ... FROM subquery, with whitespace, encoded whitespace, bounded inline/conditional SQL comments (up to 1000 non-asterisk chars between asterisks), bounded line comments (-- / # up to 200 chars before the newline), or parenthesis separators. Percent-encoded keyword letters and punctuation (either encoded case, decoded once by PHP) are matched via build-time expansion, including encoded boundary punctuation (%28union).",
       "rationale": "UNION-based SQL injection is the most common automated SQLi probe, including /**/-obfuscated and encoded-comment forms (union%2f%2a%2a%2fselect). The trailing-boundary requirement avoids matching the English phrase 'union selection'. Comment padding beyond 1000 non-asterisk chars between asterisks (line comments beyond 200 chars) is a documented bound: a total-length bound at that size does not compile under PCRE2 when the separator repeats (compiled-pattern size limit, verified against Apache/grep -P), and the segment form keeps worst-case matching linear.",
       "compatibility_notes": "Site search for the literal phrase 'union select' will be blocked; exclude NG-003 only on the search endpoint if that is a real use case (see docs/en/wordpress.md).",
       "false_positive_scenarios": [
@@ -126,16 +131,23 @@
         "id=1+union+all(select+1",
         "id=1+union%28select+1",
         "id=1/*!50000union*/select+1",
-        "id=1+union/*a*b*c*/select+1"
+        "id=1+union/*a*b*c*/select+1",
+        "id=%28union%20select%201",
+        "id=1+INTERSECT+SELECT+1",
+        "id=1;DROP+TABLE+users",
+        "id=(SELECT+password+FROM+users)"
       ],
       "negative_examples": [
         "q=union+selection+committee",
         "q=reunion+select+committee",
         "q=trade+union+news",
         "sort=select+name",
-        "q=unionselect+committee"
+        "q=unionselect+committee",
+        "q=union+jack+flag",
+        "q=select+committee+members",
+        "q=read+a+book;+update+from+yesterday"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-29"
     },
     {
       "id": "NG-004",
@@ -143,7 +155,7 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:/\\*!\\d{0,6})?(?:benchmark|sleep|pg_sleep|get_lock)(?:\\*/)?(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])waitfor(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+delay(?![A-Za-z0-9_]))",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:/\\*!\\d{0,6})?(?:benchmark|sleep|pg_sleep|get_lock)(?:\\*/)?(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])waitfor(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+(?:delay|time)(?![A-Za-z0-9_]))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -165,14 +177,15 @@
         "id=1%20and%20get_lock('x',5)",
         "id=1%20and%20/*!50000sleep*/(5)",
         "id=1+and+sleep/*x*y*/(5)",
-        "id=sleep--%20x%0a(5)"
+        "id=sleep--%20x%0a(5)",
+        "id=1+AND+WAITFOR+TIME+'00:00:05'"
       ],
       "negative_examples": [
         "q=benchmark+results+2026",
         "topic=sleep+training",
         "q=wait+for+delayed+flight"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-005",
@@ -180,7 +193,7 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])information_schema(?![A-Za-z0-9_])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])load_file(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])into(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+(?:outfile|dumpfile)(?![A-Za-z0-9_]))",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])information_schema(?![A-Za-z0-9_])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:load_file|extractvalue|updatexml)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:\\(|%28)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])into(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+(?:outfile|dumpfile)(?![A-Za-z0-9_]))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -201,7 +214,9 @@
         "q=load_file%20%281%29",
         "id=1%20into/**/outfile%20'/tmp/x'",
         "q=information%5fschema.tables",
-        "q=into--%20x%0aoutfile+'/tmp/x'"
+        "q=into--%20x%0aoutfile+'/tmp/x'",
+        "id=1+AND+EXTRACTVALUE(1,CONCAT(0x7e,VERSION()))",
+        "id=1+AND+UPDATEXML(1,CONCAT(0x7e,VERSION()),1)"
       ],
       "negative_examples": [
         "q=information+about+schemas",
@@ -209,7 +224,7 @@
         "q=my_information_schema_notes",
         "q=information_schema2+guide"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-006",
@@ -217,7 +232,7 @@
       "category": "sql-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and|xor)(?![A-Za-z0-9_])|\\|\\||&&)(?:(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*\\(){0,4}(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|'(?:[^'%]|%(?!27)){0,64}'?)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:<=>|!=|<>|<=|>=|==|=|<|>)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|'(?:[^'%]|%(?!27)){0,64}'?)|(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|'(?:[^'%]|%(?!27)){0,64}'?)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+(?:not(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+)?(?:like(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+|in(?:(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+|(?=\\()))\\(?(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|'(?:[^'%]|%(?!27)){0,64}'?))",
+      "pattern": "(?:(?:(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and|xor)(?![A-Za-z0-9_])|\\|\\||&&)(?:(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*\\(){0,4}(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|(?:'[^'&]{0,64}'?|\\x22[^\\x22&]{0,64}\\x22?))(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:<=>|!=|<>|<=|>=|==|=|<|>)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|(?:'[^'&]{0,64}'?|\\x22[^\\x22&]{0,64}\\x22?))|(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|(?:'[^'&]{0,64}'?|\\x22[^\\x22&]{0,64}\\x22?))(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+(?:not(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+)?(?:(?:like|regexp|rlike)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+|in(?:(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))+|(?=\\()))\\(?(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:(?:%2b|-)?(?:0x[0-9a-f]+|\\d+(?:\\.\\d*)?|\\.\\d+)|(?:'[^'&]{0,64}'?|\\x22[^\\x22&]{0,64}\\x22?)))|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+(?:(?:1|true)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*(?:--|%23|\\x23|;|%3b|&|$)|(?:'[^'&]{0,64}'|\\x22[^\\x22&]{0,64}\\x22)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*(?:--|%23|\\x23))|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+1(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+is(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+(?:true|false)(?![A-Za-z0-9_])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+not(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+false(?![A-Za-z0-9_])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+exists(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*(?:\\(|%28)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*select(?![A-Za-z0-9_])|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+\\d+(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+between(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+\\d+(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+and(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)+\\d+|(?:'|%27)(?:--|%23|\\x23)(?=$|&|%20|\\+|%09)|(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:or|and)(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*(?:\\(|%28){5,8}(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*\\d+(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*=(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)*\\d+)",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -253,7 +268,14 @@
         "id=1||1=1",
         "id=1%26%261=1",
         "id=1+or+'a%20b'='a%20b'",
-        "id=1+or--%20x%0a1=1"
+        "id=1+or--%20x%0a1=1",
+        "id=1+OR+1--",
+        "user=admin'--",
+        "id=1+OR+TRUE&x=2",
+        "id=1+OR+%22a%22=%22a%22",
+        "id=1+OR+(((((1=1)))))",
+        "id=1+OR+EXISTS(SELECT+1)",
+        "id=1+OR+1+BETWEEN+0+AND+2"
       ],
       "negative_examples": [
         "q=fish%20and%20chips",
@@ -262,9 +284,11 @@
         "q=this+or+that",
         "q=fish+and+chips",
         "q=fish+and+chips+2026",
-        "filter=color%3dred+and+size%3d2"
+        "filter=color%3dred+and+size%3d2",
+        "q=or+true+love",
+        "q=rock+and+roll+music"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-007",
@@ -306,7 +330,7 @@
       "category": "xss",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])(?:j(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:%09|%0a|%0d|%20|\\s|\\+)*v(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:%09|%0a|%0d|%20|\\s|\\+)*s(?:%09|%0a|%0d|%20|\\s|\\+)*c(?:%09|%0a|%0d|%20|\\s|\\+)*r(?:%09|%0a|%0d|%20|\\s|\\+)*i(?:%09|%0a|%0d|%20|\\s|\\+)*p(?:%09|%0a|%0d|%20|\\s|\\+)*t|v(?:%09|%0a|%0d|%20|\\s|\\+)*b(?:%09|%0a|%0d|%20|\\s|\\+)*s(?:%09|%0a|%0d|%20|\\s|\\+)*c(?:%09|%0a|%0d|%20|\\s|\\+)*r(?:%09|%0a|%0d|%20|\\s|\\+)*i(?:%09|%0a|%0d|%20|\\s|\\+)*p(?:%09|%0a|%0d|%20|\\s|\\+)*t)(?:\\s|%20|%09|%0a|%0d|\\+)*(?::|%3a|&colon;|&\\x230*58;|&\\x23x0*3a;)|(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])d(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:%09|%0a|%0d|%20|\\s|\\+)*t(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:\\s|%20|\\+)*(?::|%3a|&colon;|&\\x230*58;|&\\x23x0*3a;)(?:\\s|%20|\\+)*t(?:%09|%0a|%0d|%20|\\s|\\+)*e(?:%09|%0a|%0d|%20|\\s|\\+)*x(?:%09|%0a|%0d|%20|\\s|\\+)*t(?:/|%2f)h(?:%09|%0a|%0d|%20|\\s|\\+)*t(?:%09|%0a|%0d|%20|\\s|\\+)*m(?:%09|%0a|%0d|%20|\\s|\\+)*l)",
+      "pattern": "(?:(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])(?:%0[0-8bcef]|%1[0-9a-f])*(?:j(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:%09|%0a|%0d|%20|\\s|\\+)*v(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:%09|%0a|%0d|%20|\\s|\\+)*s(?:%09|%0a|%0d|%20|\\s|\\+)*c(?:%09|%0a|%0d|%20|\\s|\\+)*r(?:%09|%0a|%0d|%20|\\s|\\+)*i(?:%09|%0a|%0d|%20|\\s|\\+)*p(?:%09|%0a|%0d|%20|\\s|\\+)*t|v(?:%09|%0a|%0d|%20|\\s|\\+)*b(?:%09|%0a|%0d|%20|\\s|\\+)*s(?:%09|%0a|%0d|%20|\\s|\\+)*c(?:%09|%0a|%0d|%20|\\s|\\+)*r(?:%09|%0a|%0d|%20|\\s|\\+)*i(?:%09|%0a|%0d|%20|\\s|\\+)*p(?:%09|%0a|%0d|%20|\\s|\\+)*t)(?:\\s|%20|%09|%0a|%0d|\\+)*(?::|%3a|&colon;?|&\\x230*58;?|&\\x23x0*3a;?)|(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])(?:%0[0-8bcef]|%1[0-9a-f])*d(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:%09|%0a|%0d|%20|\\s|\\+)*t(?:%09|%0a|%0d|%20|\\s|\\+)*a(?:\\s|%20|%09|%0a|%0d|\\+)*(?::|%3a|&colon;?|&\\x230*58;?|&\\x23x0*3a;?)(?:\\s|%20|\\+)*t(?:%09|%0a|%0d|%20|\\s|\\+)*e(?:%09|%0a|%0d|%20|\\s|\\+)*x(?:%09|%0a|%0d|%20|\\s|\\+)*t(?:/|%2f)h(?:%09|%0a|%0d|%20|\\s|\\+)*t(?:%09|%0a|%0d|%20|\\s|\\+)*m(?:%09|%0a|%0d|%20|\\s|\\+)*l|(?:&|%26)(?:\\x23|%23)(?:0*106|x0*6a)(?:;|%3b)?avascript(?:\\s|%20|%09|%0a|%0d|\\+)*(?::|%3a)|jav(?:&|%26)(?:\\x23|%23)(?:0*(?:9|10|13)|x0*[9ad])(?:;|%3b)?ascript(?:\\s|%20|%09|%0a|%0d|\\+)*(?::|%3a))",
       "severity": "medium",
       "confidence": "medium",
       "default_enabled": true,
@@ -333,7 +357,10 @@
         "next=javascript&colon;alert(1)",
         "next=javascript&%2300058;alert(1)",
         "next=javascript&%23x003a;alert(1)",
-        "next=vbs%09cript:msgbox(1)"
+        "next=vbs%09cript:msgbox(1)",
+        "next=data%09:text/html,hi",
+        "next=%01javascript:alert(1)",
+        "next=%26%23106%3bavascript:alert(1)"
       ],
       "negative_examples": [
         "q=learn+javascript+basics",
@@ -342,7 +369,7 @@
         "q=metadata:text/html+explained",
         "q=xjavascript:notes"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-009",
@@ -350,7 +377,7 @@
       "category": "xss",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:<|%3c)[^>&;]{0,192}?(?:%20|%09|%0a|%0b|%0c|%0d|[^A-Za-z0-9_.\\-&;])on(?!(?:ly|line|ce|e|set|going|wards?)(?:\\s|%20|%09|\\+|%0c|=|%3d))[a-z]{2,24}(?:\\s|%20|%09|%0a|%0b|%0c|%0d|\\+)*(?:=|%3d)",
+      "pattern": "(?:<|%3c)(?:[^>&;]{0,192}?|[^>&;]{0,96}?(?:\\x22[^\\x22&]{0,96}?\\x22|'(?:[^'&]|%(?!27)){0,96}?')[^>&;]{0,96}?)(?:%20|%09|%0a|%0b|%0c|%0d|[^A-Za-z0-9_.\\-&;])on(?!(?:ly|line|ce|e|set|going|wards?)(?:\\s|%20|%09|\\+|%0c|=|%3d))[a-z]{2,24}(?:\\s|%20|%09|%0a|%0b|%0c|%0d|\\+)*(?:=|%3d)",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -372,7 +399,9 @@
         "q=<svg%20%6fnload=alert(1)>",
         "x=<svg+onload+=alert(1)>",
         "x=<svg%20onload%0c=alert(1)>",
-        "x=<svg%20on%6coad=alert(1)>"
+        "x=<svg%20on%6coad=alert(1)>",
+        "q=<svg+title=\"a;b\"+onload=alert(1)>",
+        "q=<svg+title=\"a>b\"+onload=alert(1)>"
       ],
       "negative_examples": [
         "switch=on&level=3",
@@ -383,7 +412,7 @@
         "a=<p&b=onerror=alert(1)>",
         "x=<div;onload=alert(1)>"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-010",
@@ -391,7 +420,7 @@
       "category": "code-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:(?:\\$|%24)_(?:GET|POST|REQUEST|SERVER|FILES|COOKIE|ENV|SESSION)(?:\\b|\\[|%5b|=)|(?:\\$|%24)GLOBALS(?:\\b|\\[|%5b|=)|(?:^|&)(?:globals)(?:=|\\[|%5b))",
+      "pattern": "(?:(?:\\$|%24)_(?:GET|POST|REQUEST|SERVER|FILES|COOKIE|ENV|SESSION)(?![A-Za-z0-9_])|(?:\\$|%24)GLOBALS(?![A-Za-z0-9_])|(?:\\$|%24)HTTP_(?:GET|POST|COOKIE|SERVER|ENV|SESSION|FILES)_VARS(?![A-Za-z0-9_])|(?:^|&)(?:globals|_GET|_POST|_REQUEST|_SERVER|_FILES|_COOKIE|_ENV|_SESSION)(?:=|\\[|%5b))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -410,13 +439,17 @@
         "x=%24_GET%5Bcmd%5D",
         "globals=1&x=2",
         "x=$GLOBALS[admin]",
-        "x=$%5fGET[cmd]"
+        "x=$%5fGET[cmd]",
+        "_GET[x]=1",
+        "x=$HTTP_GET_VARS"
       ],
       "negative_examples": [
         "q=global+variables+in+php",
-        "price=$5&cur=USD"
+        "price=$5&cur=USD",
+        "x=$_GETa",
+        "session=abc123"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-011",
@@ -424,7 +457,7 @@
       "category": "code-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|%5c|\\x5c|[^A-Za-z0-9_])(?:eval|assert|base64_decode|shell_exec|passthru|proc_open|popen|system|exec|create_function|call_user_func|phpinfo|file_put_contents|move_uploaded_file|unserialize)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:\\(|%28)",
+      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|%5c|\\x5c|[^A-Za-z0-9_])(?:eval|assert|base64_decode|shell_exec|passthru|proc_open|popen|system|exec|create_function|call_user_func|phpinfo|file_put_contents|move_uploaded_file|unserialize|file_get_contents|readfile|highlight_file|show_source|call_user_func_array|parse_str)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d))))*(?:\\(|%28)",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -446,14 +479,16 @@
         "cmd=%5csystem(id)",
         "x=call_user_func('system','id')",
         "cmd=%73ystem(id)",
-        "cmd=system--%20x%0a(id)"
+        "cmd=system--%20x%0a(id)",
+        "x=file_get_contents('http://169.254.169.254/')",
+        "x=call_user_func_array('system',['id'])"
       ],
       "negative_examples": [
         "q=system+design+interview",
         "topic=executive+summary",
         "q=assert+your+rights"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-012",
@@ -461,7 +496,7 @@
       "category": "file-inclusion",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:^|%20|%09|%0a|%0d|\\+|[^A-Za-z0-9_])(?:(?:php|phar|zip|glob|expect)(?:\\s|%20|\\+)*(?::|%3a)(?:/|%2f|%5c)+|data(?:\\s|%20|\\+)*(?::|%3a)(?:(?:/|%2f|%5c)+|(?=[a-z]+(?:/|%2f|,|%2c)|;|%3b|,|%2c|&|%26|$)))",
+      "pattern": "(?:^|%20|%09|%0a|%0b|%0c|%0d|\\+|[^A-Za-z0-9_])(?:(?:php|phar|zip|glob|expect|file|rar|ogg|compress\\.zlib|compress\\.bzip2|ssh2(?:\\.sftp|\\.exec)?)(?:\\s|%20|%09|%0a|%0d|\\+)*(?::|%3a)(?:/|%2f|%5c)+|data(?:\\s|%20|%09|%0a|%0d|\\+)*(?::|%3a)(?!image(?:/|%2f)(?:png|jpe?g|gif|webp)(?:;|%3b)base64(?:,|%2c))(?:(?:/|%2f|%5c)+|(?=[a-z]+(?:/|%2f|,|%2c)|;|%3b|,|%2c|&|%26|$)))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -481,15 +516,19 @@
         "file=ph%70://filter/convert.base64-encode/resource=config",
         "file=data:text/plain;base64,PD9waHA=",
         "file=data:,hello",
-        "file=data:;base64,PD9waHA="
+        "file=data:;base64,PD9waHA=",
+        "file=file:///var/www/config.php",
+        "file=compress.zlib://archive.gz",
+        "file=data%09:text/plain,hi"
       ],
       "negative_examples": [
         "q=php+tutorial",
         "compiler=expectation",
         "q=metadata:text/plain+notes",
-        "q=data+modeling"
+        "q=data+modeling",
+        "img=data:image/png;base64,iVBORw0KGgo="
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-013",
@@ -497,7 +536,7 @@
       "category": "file-disclosure",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:(?:^|%2f|%5c|%20|[^A-Za-z0-9_])etc(?:/|%2f)+(?:\\.?(?:/|%2f))?(?:passwd|shadow|hosts)(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_-])boot\\.ini(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_-])win\\.ini(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_])wp-config\\.php(?![A-Za-z0-9_])|(?:^|[=&/]|%2f|%5c|\\x5c)\\.(?:envrc(?=$|[=&/])|env(?!(?:\\.[\\w-]+)*?\\.(?:example|sample|template)(?:\\.(?:txt|md|rst|dist|json|ya?ml|toml))?(?:$|[=&/]))(?:\\.[\\w-]+)*~?(?=$|[=&/])))",
+      "pattern": "(?:(?:^|%2f|%5c|%20|[^A-Za-z0-9_])etc(?:/|%2f)+(?:\\.?(?:/|%2f))?(?:passwd|shadow|hosts)(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_-])boot\\.ini(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_-])win\\.ini(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_])wp-config\\.php(?![A-Za-z0-9_])|(?:^|[=&/]|%2f|%5c|\\x5c)\\.(?:envrc(?=$|[=&/])|env(?!(?:\\.[\\w-]+)*?\\.(?:example|sample|template)(?:\\.(?:txt|md|rst|dist|json|ya?ml|toml))?(?:$|[=&/]))(?:\\.[\\w-]+)*~?(?=$|[=&/]))|(?:^|[=&/]|%2f|%5c|\\x5c)\\.(?:git|svn|hg|aws|ssh|docker|idea|vscode)(?:/|%2f)|(?:^|[=&/]|%2f|%5c|\\x5c)(?:\\.htaccess|\\.htpasswd|\\.npmrc|\\.netrc|web\\.config|id_rsa|id_ed25519|id_ecdsa)(?![A-Za-z0-9_]|\\.pub(?![A-Za-z0-9_]))|(?:^|[=&/]|%2f|%5c|\\x5c)proc(?:/|%2f)+self(?:/|%2f)+(?:environ|cmdline)(?![A-Za-z0-9_])|(?:^|%2f|%5c|%20|[^A-Za-z0-9_])etc(?:/|%2f)+(?:group)(?![A-Za-z0-9_])|(?:^|[=&/]|%2f|%5c|\\x5c)[^/=&]*\\.(?:sql|key|pem|p12|pfx)(?=$|[=&/]))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -522,7 +561,12 @@
         "file=%65tc/passwd",
         "file=.envrc",
         "f=.env.example.local",
-        "f=etc/passwd.txt"
+        "f=etc/passwd.txt",
+        "file=.git/config",
+        "file=.htpasswd",
+        "file=proc/self/environ",
+        "file=backup.sql",
+        "file=web.config"
       ],
       "negative_examples": [
         "q=environment+variables",
@@ -536,9 +580,10 @@
         "f=.env.production.example",
         "f=.env.example.json",
         "f=etc/hostsfile+guide",
-        "f=xwp-config.php+notes"
+        "f=xwp-config.php+notes",
+        "file=id_rsa.pub"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-29"
     },
     {
       "id": "NG-014",
@@ -674,7 +719,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:^|/)\\.(?:envrc|env(?!(?:\\.[\\w-]+)*?\\.(?:example|sample|template)(?:\\.(?:txt|md|rst|dist|json|ya?ml|toml))?(?:/|\\?|;|$))(?:\\.[\\w-]+)*~?)(?:/|\\?|;|\\x5c|\\.{0,2}$)",
+      "pattern": "(?:^|/)\\.(?:envrc|env(?!(?:\\.[\\w-]+)*?\\.(?:example|sample|template)(?:\\.(?:txt|md|rst|dist|json|ya?ml|toml))?[.\\s]*(?:/|\\?|;|$))(?:\\.[\\w-]+)*~?)(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)",
       "severity": "critical",
       "confidence": "high",
       "default_enabled": true,
@@ -696,7 +741,9 @@
         "/.env.",
         "/.env.example.local",
         "/.env;jsessionid=1",
-        "/.env.."
+        "/.env..",
+        "/.env...",
+        "/.env::$DATA"
       ],
       "negative_examples": [
         "/.env.example",
@@ -708,19 +755,19 @@
         "/.env.example.json",
         "/.env.local.example"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-019",
-      "name": "Version-control metadata access in request URI",
+      "name": "Version-control and credential metadata access in request URI",
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:(?:^|/)\\.(?:git|svn|hg)(?:/|\\?|;|\\x5c|$)|(?:^|/)\\.git-credentials(?:/|\\?|;|\\x5c|$))",
+      "pattern": "(?:(?:^|/)\\.(?:git|svn|hg|aws|ssh|docker|idea|vscode|kube|gnupg)[.\\s]*(?:/|\\?|;|\\x5c|$)|(?:^|/)\\.(?:git-credentials|npmrc|netrc|DS_Store)(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$))",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
-      "description": "Direct request into .git/, .svn/ or .hg/ directories.",
+      "description": "Direct request into .git/.svn/.hg or credential/tooling dot-directories (.aws, .ssh, .docker, .idea, .vscode, .kube, .gnupg), or credential dotfiles (.git-credentials, .npmrc, .netrc, .DS_Store), including Windows trailing-dot/space and NTFS alternate-data-stream spellings.",
       "rationale": "Exposed VCS metadata allows full source/history reconstruction. Serving a repository over dumb HTTP from the web root is the only legitimate pattern and is incompatible with shared-hosting deployment.",
       "compatibility_notes": "Git-over-HTTP servers rooted at the repository must exclude this rule or, better, narrow the DocumentRoot.",
       "false_positive_scenarios": [
@@ -734,14 +781,22 @@
         "/.git/config",
         "/repo/.svn/entries",
         "/.git-credentials",
-        "/.git;foo/config"
+        "/.git;foo/config",
+        "/.aws/credentials",
+        "/.ssh/id_rsa",
+        "/.git./config",
+        "/.npmrc",
+        "/.DS_Store",
+        "/.vscode/settings.json"
       ],
       "negative_examples": [
         "/.gitignore",
         "/blog/git-workflows",
-        "/assets/github.svg"
+        "/assets/github.svg",
+        "/.well-known/security.txt",
+        "/blog/aws-tips"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-020",
@@ -749,7 +804,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:^|/)\\.ht(?:access|passwd)(?:/|\\?|;|\\x5c|\\.{0,2}$)",
+      "pattern": "(?:^|/)\\.ht(?:access|passwd)(?:\\.(?:txt|bak|old|save|swp))?(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)",
       "severity": "high",
       "confidence": "high",
       "default_enabled": true,
@@ -764,13 +819,15 @@
       "positive_examples": [
         "/.htaccess",
         "/sub/.htpasswd?x=1",
-        "/.htaccess;foo"
+        "/.htaccess;foo",
+        "/.htaccess.txt",
+        "/.htaccess::$DATA"
       ],
       "negative_examples": [
         "/docs/htaccess-guide",
         "/assets/htaccess.png"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-021",
@@ -778,7 +835,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:\\.(?:sql|bak|old|orig|save|swp)(?:\\.[\\w]+)?~?(?:/|\\?|;|\\x5c|\\.{0,2}$)|(?:^|/)[^/]*?(?:backup|dump|database)(?:[-_.](?:\\d[\\w.-]*|final|full|complete|latest))?\\.(?:zip|tar(?:\\.(?:gz|bz2|xz|zst))?|tgz|7z|rar|gz|bz2|xz|zst)(?:/|\\?|;|\\x5c|$))",
+      "pattern": "(?:\\.(?:sql|bak|old|orig|save|swp)(?:\\.[\\w]+)?~?(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)|(?:^|/)[^/]*?(?:backup|dump|database)(?:\\d+|[-_.](?:\\d[\\w.-]*|final|full|complete|latest|site|old|www|db|wordpress|wp))?\\.(?:zip|tar(?:\\.(?:gz|bz2|xz|zst))?|tgz|7z|rar|gz|bz2|xz|zst)(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -806,7 +863,10 @@
         "/database-backup.zip",
         "/backup-full.zip",
         "/full-backup.tar.xz",
-        "/dump-2026.zip"
+        "/dump-2026.zip",
+        "/backup2024.zip",
+        "/backup-site.zip",
+        "/backup_old.zip"
       ],
       "negative_examples": [
         "/downloads/release-1.2.zip",
@@ -819,7 +879,7 @@
         "/downloads/dump-truck-manual.zip",
         "/backup/release-1.0.zip"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-022",
@@ -827,7 +887,7 @@
       "category": "sensitive-file",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:\\.(?:ini|inc|cfg|conf)(?:/|\\?|;|\\x5c|\\.{0,2}$)|(?:^|/)wp-config\\.php(?:\\.[\\w]+|~)?(?:/|\\?|;|\\x5c|$)|(?:^|/)(?:debug\\.log|error_log)(?:/|\\?|;|\\x5c|$)|(?:^|/)[^/]*\\.php\\.(?:save|swp|txt)(?:/|\\?|;|\\x5c|$))",
+      "pattern": "(?:\\.(?:ini|inc|cfg|conf|log|key|pem|p12|pfx)(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)|(?:^|/)web\\.config(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)|(?:^|/)wp-config\\.php(?:\\.[\\w]+|~)?(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)|(?:^|/)(?:debug\\.log|error_log)(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)|(?:^|/)[^/]*\\.php\\.(?:save|swp|txt)(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)|(?:^|/)(?:id_rsa|id_ed25519|id_ecdsa)(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)|(?:^|/)[^/]+~(?:/|\\?|;|\\x5c|$))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -835,7 +895,9 @@
       "rationale": "Configuration files must never be served as documents. wp-config.php executes and returns blank when requested normally, so direct hits are probes or backup-variant disclosure attempts (.php.bak etc., in scope via the optional suffix group). YAML/TOML are deliberately excluded: public API specs (openapi.yaml) are legitimate.",
       "compatibility_notes": "Sites serving a genuine public .conf download (e.g. VPN client configs) should scope an exclusion to that path. CMS backup plugins storing wp-config backups in the web root are fixed by moving them out of the web root, not by excluding this rule.",
       "false_positive_scenarios": [
-        "Intentionally public .conf downloads"
+        "Intentionally public .conf downloads",
+        "Intentionally public .log/.ini/.conf downloads",
+        "Public editor-backup (~) files served on purpose"
       ],
       "exclusion_env": "NAAB_GATE_EXCLUDE_NG022",
       "references": [
@@ -849,14 +911,24 @@
         "/wp-content/debug.log",
         "/error_log",
         "/config.php.txt",
-        "/php.ini;foo"
+        "/php.ini;foo",
+        "/web.config",
+        "/error.log",
+        "/storage/logs/laravel.log",
+        "/server.key",
+        "/private.pem",
+        "/id_rsa",
+        "/index.php~"
       ],
       "negative_examples": [
         "/api/openapi.yaml",
         "/docs/configuration",
-        "/wp-config-notes.txt"
+        "/wp-config-notes.txt",
+        "/id_rsa.pub",
+        "/blog/config-tips",
+        "/downloads/manual.pdf"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-023",
@@ -864,7 +936,7 @@
       "category": "information-disclosure",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:^|/)phpinfo\\.(?:php[0-9]?|phtml)(?:/|\\?|;|\\x5c|\\.{0,2}$)",
+      "pattern": "(?:^|/)phpinfo\\.(?:php[0-9]?|phtml)(?:[.\\s]+|::\\$DATA)?(?:/|\\?|;|\\x5c|$)",
       "severity": "medium",
       "confidence": "high",
       "default_enabled": true,
@@ -887,7 +959,7 @@
         "/blog/phpinfo-function-guide",
         "/docs/php-info.pdf"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-024",
@@ -899,7 +971,7 @@
       "severity": "medium",
       "confidence": "medium",
       "default_enabled": true,
-      "description": "Full request URI (path + query) of 8192 characters or more.",
+      "description": "Request URI path (decoded, query string excluded) of 8192+ characters. Oversized query strings are NG-015; a long path plus long query whose path alone is under the threshold is bounded by server request-line limits.",
       "rationale": "Same exhaustion rationale as NG-015, covering path-based payloads. Subject to the same LimitRequestLine interaction documented there.",
       "compatibility_notes": "See NG-015. Prefer POST for large payloads.",
       "false_positive_scenarios": [
@@ -916,7 +988,7 @@
         "/index.html",
         "/wp-admin/admin-ajax.php?action=heartbeat"
       ],
-      "last_reviewed": "2026-12-18"
+      "last_reviewed": "2026-12-28"
     },
     {
       "id": "NG-025",
@@ -986,11 +1058,11 @@
       "category": "injection-signature",
       "module": "core",
       "target": "REQUEST_URI",
-      "pattern": "(?:(?:^|/\\*!\\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|[^A-Za-z0-9_])union(?:\\*/(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()*|(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+|(?=/\\*!)|\\*/)(?:(?:all|distinct)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+)?(?:/\\*!\\d{0,6})?select(?:\\*/)?(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)[^>&;]{0,192}?(?:%20|%09|%0a|%0b|%0c|%0d|[^A-Za-z0-9_.\\-&;])on(?!(?:ly|line|ce|e|set|going|wards?)(?:\\s|%20|%09|\\+|%0c|=|%3d))[a-z]{2,24}(?:\\s|%20|%09|%0a|%0b|%0c|%0d|\\+)*(?:=|%3d)|(?:<|%3c)(?:\\s|\\+|%20)*script(?=[\\s>/%+]))",
+      "pattern": "(?:(?:(?:^|/\\*!\\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|[^A-Za-z0-9_])(?:union|intersect|except)(?:\\*/(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()*|(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+|(?=/\\*!)|\\*/)(?:(?:all|distinct)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+)?(?:/\\*!\\d{0,6})?select(?:\\*/)?(?:[^a-zA-Z0-9_]|$)|(?:<|%3c)(?:[^>&;]{0,192}?|[^>&;]{0,96}?(?:\\x22[^\\x22&]{0,96}?\\x22|'(?:[^'&]|%(?!27)){0,96}?')[^>&;]{0,96}?)(?:%20|%09|%0a|%0b|%0c|%0d|[^A-Za-z0-9_.\\-&;])on(?!(?:ly|line|ce|e|set|going|wards?)(?:\\s|%20|%09|\\+|%0c|=|%3d))[a-z]{2,24}(?:\\s|%20|%09|%0a|%0b|%0c|%0d|\\+)*(?:=|%3d)|(?:<|%3c)(?:\\s|\\+|%20)*script(?=[\\s>/%+]))|(?:^|[^A-Za-z0-9_])(?:or|and)(?:\\s|\\+)+(?:\\d+(?:\\s|\\+)*(?:<=>|!=|<>|<=|>=|=|<|>)\\s*\\d+|1(?:\\s|\\+)*(?:--|\\x23|$|/)|true(?:\\s|\\+)*(?:--|\\x23|$|/))|(?:^|[^A-Za-z0-9_])(?:sleep|benchmark|pg_sleep|extractvalue|updatexml)(?:\\s|\\+)*\\(|(?:^|[^A-Za-z0-9_])waitfor(?:\\s|\\+)+(?:delay|time)(?![A-Za-z0-9_])|(?:^|[^A-Za-z0-9_])(?:javascript|vbscript)(?:\\s|\\+)*:|(?:^|[^A-Za-z0-9_])data(?:\\s|\\+)*:(?:\\s|\\+)*text/html|\\$(?:_GET|_POST|_REQUEST|_SERVER|_FILES|_COOKIE|_ENV|_SESSION|GLOBALS)(?![A-Za-z0-9_])|(?:^|[^A-Za-z0-9_])(?:eval|system|exec|shell_exec|passthru|phpinfo|unserialize|file_get_contents|call_user_func)(?:\\s|\\+)*\\(|(?:^|[^A-Za-z0-9_])(?:php|phar|expect|file|data)\\s*:/+|(?:^|[^A-Za-z0-9_])information_schema(?![A-Za-z0-9_])|(?:;|\\|)(?:\\s|\\+)*(?:whoami|hostname|printenv|bash|python|perl|php|curl|wget|cat|ls|env|id|sh)(?=$|[^A-Za-z0-9_=]))",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
-      "description": "UNION SELECT, event-handler injection or script-tag payloads embedded in the URI path segment (matched against the per-directory rewrite path, which excludes the query string).",
+      "description": "Injection signatures in the decoded request path: UNION/INTERSECT/EXCEPT SELECT, event-handler and script-tag shapes, tautologies, time-based and error-based SQL functions, javascript:/data:text/html schemes, superglobal probes, code-execution function calls, stream wrappers, information_schema, and shell-command sequences after ; or |.",
       "rationale": "REST/path-info applications place user input in path segments; reflected probes there deserve the same signatures as query strings. Implemented as a RewriteRule pattern (matched against the local path WITHOUT the query string) rather than a REQUEST_URI condition, so that per-rule exclusions stay meaningful: excluding NG-003 disables the query-string instance without silently leaving this path instance, and vice versa.",
       "compatibility_notes": "Blog/search slugs containing the literal phrases would collide; they are vanishingly rare as slugs. Shorten slugs or scope an exclusion.",
       "false_positive_scenarios": [
@@ -1009,15 +1081,27 @@
         "/item/1%20union%20distinct%20select%201",
         "/item/1+union/*x*/select+1",
         "/page/<svg+onload+=x>",
-        "/item/1+union(all+select+1"
+        "/item/1+union(all+select+1",
+        "/product/1 OR 1=1--",
+        "/product/1 AND SLEEP(5)",
+        "/search/javascript:alert(1)",
+        "/x/eval(1)",
+        "/app/;id",
+        "/x/information_schema",
+        "/x/php://filter/convert.base64-encode/resource=index",
+        "/product/1+OR+1=1--"
       ],
       "negative_examples": [
         "/blog/union-selection-news",
         "/blog/reunion%20select%20guide",
         "/products/javascript-design-patterns",
-        "/blog/hello.../world"
+        "/blog/hello.../world",
+        "/blog/system-settings",
+        "/sleep-tips",
+        "/app/;jsessionid=abc123",
+        "/eval-guide"
       ],
-      "last_reviewed": "2026-12-23",
+      "last_reviewed": "2026-12-28",
       "apache_match": "rule_pattern"
     },
     {
@@ -1094,7 +1178,7 @@
       "category": "command-injection",
       "module": "core",
       "target": "QUERY_STRING",
-      "pattern": "(?:\\|\\||;|%3b|\\||%7c|&&|%26%26|%26|`|%60|\\$\\(|%24%28|%0a|%0d)(?:\\s|\\+|%20|%09)*(?:\\(|\\{)?(?:(?:/|%2f)(?:usr(?:/|%2f))?(?:bin|sbin)(?:/|%2f)|\\.\\.?(?:/|%2f))?(?:\\(|\\{)?(?:printenv|hostname|whoami|base64|openssl|nslookup|powershell|chmod|uname|python|perl|bash|echo|find|grep|head|tail|ping|curl|wget|node|ruby|zsh|dash|awk|sed|dig|env|pwd|cat|php|cmd|eval|exec|id|ls|nc|sh|ps|rm)(?=$|[^A-Za-z0-9_=])",
+      "pattern": "(?!(?:(?<=image/png)|(?<=image/jpeg)|(?<=image/gif)|(?<=image/webp))(?:;|%3b)base64(?:,|%2c))(?:\\|\\||;|%3b|\\||%7c|&&|%26%26|%26|`|%60|\\$\\(|%24%28|%0a|%0d)(?:\\s|\\+|%20|%09|\\$\\{IFS\\}|\\$IFS\\$9|\\$IFS(?![A-Za-z0-9_]))*(?:(?:\\(|\\{)(?:\\s|\\+|%20|%09|\\$\\{IFS\\}|\\$IFS\\$9|\\$IFS(?![A-Za-z0-9_]))*)?(?:(?:sudo|doas|command|builtin|nohup|xargs|busybox|timeout(?:\\s|\\+|%20|%09|\\$\\{IFS\\}|\\$IFS\\$9|\\$IFS(?![A-Za-z0-9_]))+\\d+|[A-Za-z_][A-Za-z0-9_]*=[^\\s&;|]+|\\d?>/dev/null)(?:\\s|\\+|%20|%09|\\$\\{IFS\\}|\\$IFS\\$9|\\$IFS(?![A-Za-z0-9_]))+)*(?:(?:/|%2f)(?:[\\w.-]+(?:/|%2f))*(?:bin|sbin)(?:/|%2f)|(?:bin|sbin)(?:/|%2f)|\\.\\.?(?:/|%2f))?(?:(?:\\(|\\{)(?:\\s|\\+|%20|%09|\\$\\{IFS\\}|\\$IFS\\$9|\\$IFS(?![A-Za-z0-9_]))*)?(?:(?:python|perl|php|ruby|node)(?:\\d+(?:\\.\\d+)*)?|printenv|hostname|whoami|base64|openssl|nslookup|powershell|chmod|uname|bash|echo|find|grep|head|tail|ping|curl|wget|zsh|dash|ash|ksh|pwsh|awk|sed|dig|env|pwd|cat|tac|more|sort|cp|mv|touch|cmd|eval|exec|ncat|socat|systeminfo|ipconfig|certutil|dir|net|type|id|ls|nc|sh|ps|rm)(?=$|[^A-Za-z0-9_=])",
       "severity": "high",
       "confidence": "medium",
       "default_enabled": true,
@@ -1103,7 +1187,9 @@
       "compatibility_notes": "Code-search endpoints quoting shell snippets (e.g. ';cat file') will match; exclude NG-030 only on that endpoint via the E-flag capture (see docs/en/configuration.md).",
       "false_positive_scenarios": [
         "Search or documentation pages quoting shell command snippets in the query string",
-        "Pipe/semicolon lists whose item is a command word (dog|cat, sort|head, ;env as a filter value)"
+        "Pipe/semicolon lists whose item is a command word (dog|cat, sort|head, ;env as a filter value)",
+        "Pipe/semicolon field lists ending in a command word (fields=name|id, filter=status|env, |type, |sort)",
+        "Shell-snippet search text containing ;command or |command shapes"
       ],
       "exclusion_env": "NAAB_GATE_EXCLUDE_NG030",
       "references": [
@@ -1125,7 +1211,18 @@
         "host=a|printenv",
         "x=1;find+/+-name+passwd",
         "x=1||whoami",
-        "x=%7cbase64+/etc/passwd"
+        "x=%7cbase64+/etc/passwd",
+        "x=1;python3+-c+id",
+        "x=1;{+id;+}",
+        "x=1;/usr/local/bin/id",
+        "x=1;sudo+id",
+        "x=1;timeout+5+id",
+        "x=1;FOO=bar+id",
+        "x=1;${IFS}id",
+        "x=1%26dir",
+        "x=1;xargs+id",
+        "x=image/png;whoami",
+        "x=image/png|id"
       ],
       "negative_examples": [
         "filter_color=red|blue",
@@ -1135,9 +1232,12 @@
         "sort=name|title",
         "q=hello;world",
         "x=1;echo=hi",
-        "filter=size|large"
+        "filter=size|large",
+        "img=data:image/png;base64,iVBORw0KGgo=",
+        "sort=name&dir=asc",
+        "filter=price|color"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-29"
     },
     {
       "id": "NG-101",
@@ -1207,7 +1307,7 @@
       "category": "optional-bot",
       "module": "bots",
       "target": "HTTP_REFERER",
-      "pattern": "(?:%00|%0d%0a|(?:<|%3c)(?:\\s|\\+|%20)*script(?=[\\s>/%+])|(?:^|/\\*!\\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|[^A-Za-z0-9_])union(?:\\*/(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()*|(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+|(?=/\\*!)|\\*/)(?:(?:all|distinct)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+)?(?:/\\*!\\d{0,6})?select(?:\\*/)?(?:[^a-zA-Z0-9_]|$))",
+      "pattern": "(?:%00|%0d%0a|%0a%0d|(?:<|%3c)(?:\\s|\\+|%20)*script(?=[\\s>/%+])|(?:^|/\\*!\\d{0,6}|%20|%09|%0a|%0b|%0c|%0d|\\+|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|[^A-Za-z0-9_])(?:union|intersect|except)(?:\\*/(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()*|(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+|(?=/\\*!)|\\*/)(?:(?:all|distinct)(?:(?:(?:\\s|\\+|%20|%09|%0a|%0b|%0c|%0d)|/\\*[^*]{0,1000}(?:\\*(?!/)[^*]{0,1000})*\\*/|(?:--(?:%0a|%0d)|--(?:\\s|%20|\\+|%09)[^\\r\\n]{0,200}(?:%0a|%0d)|\\x23[^\\r\\n]{0,200}(?:%0a|%0d)))|\\()+)?(?:/\\*!\\d{0,6})?select(?:\\*/)?(?:[^a-zA-Z0-9_]|$))",
       "severity": "low",
       "confidence": "low",
       "default_enabled": false,
@@ -1231,7 +1331,7 @@
         "https://example.com/blog/union-selection",
         "https://example.com/blog/reunion%20select"
       ],
-      "last_reviewed": "2026-12-23"
+      "last_reviewed": "2026-12-28"
     }
   ]
 }

@@ -18,6 +18,18 @@ authoritative list of what it does **not** do. Product claims elsewhere must not
 - **Anything the application decodes twice.** Signatures match the URL as Apache presents it.
   Novel encodings, case tricks beyond `[NC]`, or application-level re-decoding can evade a
   given pattern. Coverage is specific-pattern based, not semantic.
+- **Cookie/referer/user-agent payloads.** Core inspects the cookie header only
+  for NUL/CRLF (NG-025); SQLi/XSS payloads carried in `Cookie`, `Referer`, or
+  `User-Agent` values are not inspected by core rules (the optional bots
+  module adds UA/referer signature checks NG-101–NG-103). Adding core
+  cookie-payload inspection is an owner decision, not silently enabled,
+  because session/token cookies are high-entropy and false-positive-prone.
+- **Bounded signature windows.** NG-009/NG-027 handler matching is bounded to
+  a 192-char window, SQL comment separators to 1000/200 chars, and NG-006
+  quoted operands to 64 chars (PCRE2 compiled-size and ReDoS limits).
+  Padding beyond those bounds, attribute-context XSS without `<`
+  (`" onfocus="alert(1)" autofocus="`), and quote-split shell command names
+  (`wh''oami`, `who\ami`) are known residual gaps.
 - **Semantics.** No anomaly scoring, no rate limiting, no brute-force or credential-stuffing
   defence, no DDoS mitigation, no bot fingerprinting beyond the optional UA list. A slow,
   well-formed attack with a clean URL is not slowed down at all.
@@ -58,9 +70,12 @@ Zero false positives are **not** claimed. Known collision classes are documented
 tools passing documented strings in GET, intentional public downloads named like backups).
 The mitigation is narrow, scoped exclusions — never disabling core categories or admin areas.
 NG-030 in particular matches pipe/semicolon lists whose item is a command word
-(`dog|cat`, `sort|head`, `;env`, `|find`, `;echo …`): its command list includes everyday
-words (env, echo, find, head, tail, ps, dig, eval, exec), so such filter values and
-shell-snippet search text are a known false-positive class.
+(`dog|cat`, `sort|head`, `;env`, `|find`, `;echo …`, `fields=name|id`,
+`columns=name;id`): its command list includes everyday words (env, echo, find,
+head, tail, ps, dig, eval, exec, sort, type, dir, net), so such filter values and
+shell-snippet search text are a known false-positive class. Scope-exclude NG-030
+on the specific endpoint only. NG-006 likewise matches math-search text such as
+`and 1=1`; there is no safe narrowing, so scope-exclude the search path.
 
 ## Appropriate use
 

@@ -85,9 +85,12 @@ works unchanged at any depth — this is integration-tested.
 
 ## Updating
 
-1. `python scripts/install.py remove --target … --yes` (keeps a backup).
-2. Pull the new version, then `install --yes` again.
-   Manual equivalent: replace the text between the BEGIN/END markers with the new block.
+Pull the new version, then run `python scripts/install.py install --target … --yes`:
+the installer upgrades the existing core block **in place** at its current
+position (mode/exclusion lines above it stay above it, unrelated content and
+file mode are preserved, a backup is taken first; manual edits inside the
+markers are replaced wholesale). Remove+reinstall is not needed.
+Manual equivalent: replace the text between the BEGIN/END markers with the new block.
 
 ## Removal and rollback
 

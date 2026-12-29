@@ -13,7 +13,7 @@ semantics. Design records: `docs/architecture/nginx-edition.md` and
 |---|---|---|
 | `dist/nginx/naab-gate-mode.conf` | `http {}` | Execution mode map (`blocking` default, `monitor`, `disabled`; fail-safe to `blocking`) |
 | `dist/nginx/naab-gate-exclusions-maps.conf` | `http {}` | Generated scoped exclusions from user-managed `config/nginx/exclusions.json` |
-| `dist/nginx/naab-gate-maps.conf` | `http {}` | One `map` per core rule; yields the rule ID on match |
+| `dist/nginx/naab-gate-maps.conf` | `http {}` | One `map` per core rule (oversized patterns split into sub-maps + combiner); yields the rule ID on match |
 | `dist/nginx/naab-gate-server.conf` | `server {}` | Single enforcement gate: respects mode + exclusions, sets attribution vars, returns 403 only in `blocking` |
 | `dist/nginx/naab-gate-bots-maps.conf` + `naab-gate-bots-server.conf` | http/server | Optional NG-101...103 (off by default) |
 | `dist/nginx/naab-gate-hardening.conf` | `server {}` | Optional sensitive-file denies + security headers |
@@ -32,7 +32,8 @@ python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --ser
 python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --server-conf /etc/nginx/sites-enabled/example.conf --yes --reload
 ```
 
-Other subcommands: `status`, `verify`, `remove` (also dry-run by default; pass `--yes` to apply).
+Other subcommands: `status` and `verify` are read-only (`--nginx-conf` required;
+no `--yes`); `remove` is dry-run by default, pass `--yes` to apply.
 See `--help` for explicit paths, `--with-bots`, `--with-hardening`, and `--with-logging`.
 
 ## Manual installation
@@ -130,9 +131,10 @@ segment boundaries when `path_prefix` has no trailing `/`, and produces determin
 - Server-level `if` blocks are evaluated in order until the first match sets `$naab_rule`;
   a single gate at the bottom performs `return 403;` in `blocking` mode. Keep the
   generated order (registry order) for attribution semantics.
-- Tested with Nginx 1.31.11 (earlier baseline) and Linux CI (`apt-get install nginx`).
-  Note: in environments without a local Nginx binary, new v1.1 Nginx features are verified
-  by unit tests and must be confirmed by the Linux CI Nginx integration job.
+- Tested with Nginx 1.31.11 (earlier baseline), Nginx 1.24.0 locally
+  (2026-12-28 integration run), and Linux CI (`apt-get install nginx`) for the
+  merged v1.1 tree. The 1.1.1/1.1.2 trees are unpublished and still await
+  remote CI confirmation on their exact merge commit.
   LiteSpeed/OpenLiteSpeed remain **unverified** — this edition is not claimed for them.
 
 ## Tests

@@ -14,7 +14,7 @@ Security over feature count; a change that breaks legitimate traffic is a regres
 
 ## 2. Current architecture
 
-- Canonical rules: `rules/registry/rules.json` (33 rules in 1.1.1: 30 core NG-001…NG-030 + 3 optional bots NG-101…103; published 1.0.0 has 32; 1.1.0/1.1.1 unpublished).
+- Canonical rules: `rules/registry/rules.json` (33 rules in 1.1.2: 30 core NG-001…NG-030 + 3 optional bots NG-101…103; published 1.0.0 has 32; 1.1.0/1.1.1/1.1.2 unpublished).
 - `scripts/build.py` validates the registry and generates `dist/apache/` and `dist/nginx/` artifacts.
   Never hand-edit generated rule blocks.
 - Artifacts: Apache core `.htaccess`, optional bots, optional hardening, optional WordPress profile,

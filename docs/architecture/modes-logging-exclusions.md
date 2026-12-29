@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Accepted (merged via PR #22; hardened in `1.1.1`) |
+| Status | Accepted (merged via PR #22; hardened in `1.1.1`/`1.1.2`) |
 | Context | v1.0.0 shipped blocking-only rules with no runtime mode toggle, minimal Apache log env attribution, and manual comment-out exclusions in Nginx. |
 
 ## Decisions
@@ -22,7 +22,7 @@
    - Apache's `.htaccess` limitation (`LogFormat`/`CustomLog` forbidden in `.htaccess`) is documented explicitly.
 
 3. **Declarative, user-managed Nginx exclusions (`config/nginx/exclusions.json`):**
-   - Compiled deterministically by `scripts/nginx_exclusions.py` (invoked by `scripts/build.py`) into `dist/nginx/naab-gate-exclusions-maps.conf` using `map "$host|$request_method|$uri"`.
+   - Compiled deterministically by `scripts/nginx_exclusions.py` (invoked by `scripts/build.py`) into `dist/nginx/naab-gate-exclusions-maps.conf` using `map "$server_name|$request_method|$uri"` (config-controlled first `server_name`, never the attacker-controlled Host header).
    - Strict schema validation rejects unknown rule IDs, missing reasons, invalid hostnames/methods, `..`, and config-injection characters.
    - Users never hand-edit generated rule files; exclusions survive regeneration.
 

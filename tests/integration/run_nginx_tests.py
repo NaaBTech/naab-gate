@@ -221,6 +221,7 @@ http {{
 
     def start(self):
         self._stdout_file = open(self.workdir / "nginx-stdout.log", "wb")
+        # closed in stop(); initialized here so stop() is safe pre-start
         self.proc = subprocess.Popen(
             [str(self.binary), "-c", str(self.conf), "-p", str(self.prefix)],
             stdout=self._stdout_file, stderr=subprocess.STDOUT)
@@ -254,6 +255,13 @@ http {{
                 except Exception:
                     pass
         self.proc = None
+        stdout_file = getattr(self, "_stdout_file", None)
+        if stdout_file is not None:
+            try:
+                stdout_file.close()
+            except Exception:
+                pass
+            self._stdout_file = None
 
     def error_tail(self, n=30):
         if self.error_log.exists():

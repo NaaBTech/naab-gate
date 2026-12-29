@@ -6,6 +6,133 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
 ## [Unreleased]
 
+## [1.1.2] — 2026-12-28
+
+Deep-review fixes on top of the unpublished 1.1.1 tree (1.1.0 and 1.1.1 were
+never tagged or published; latest published release remains 1.0.0). Shipped
+matching behavior and the archive member set change, hence the version bump
+instead of reusing 1.1.1, whose finalized artifacts already exist.
+
+### Changed
+
+- **Org consistency (2026-12-28):** README brand header (light/dark logo
+  SVGs under `assets/brand/`, also packaged in the release archive, which
+  grows from 73 to 75 members) and "Part of NaaB Tech" footer; added
+  `.editorconfig`; `.gitattributes` now marks binary assets/archives;
+  `.gitignore` no longer ignores the tracked `dist-release/` and
+  `eval-reports/` artifacts or every `*.zip` (only `*manual-apply*.zip`).
+  `scripts/validate_metadata.py` enforces these so they cannot drift back.
+
+### Security fixes
+
+- **Encoded-boundary bypass closed (`scripts/build.py`):** negated
+  word-boundary classes now expand to decoded-boundary form, so encoded
+  punctuation before a keyword (`%28union select`, `%27union`, `%28eval(`)
+  matches, while encoded letters after a keyword (`select%61`, `$_GET%61`)
+  no longer false-positive. Class parsing handles leading `]`, escaped range
+  endpoints, and `^`/`]` members; registry validation rejects backreferences
+  and `${...}`/`$<digit>`/`%{...}` interpolation hazards; duplicate JSON keys
+  are rejected in registry/manifest/corpus/config loaders.
+- **SQL coverage:** `INTERSECT`/`EXCEPT SELECT`, stacked `;DROP/INSERT/...`,
+  parenthesized subqueries, `WAITFOR TIME`, `EXTRACTVALUE`/`UPDATEXML`, and
+  tautology forms (`OR 1--`, `admin'--`, `OR TRUE`, double-quoted operands,
+  `IS TRUE`, `NOT FALSE`, `EXISTS(SELECT`, `BETWEEN`, many-paren) in
+  NG-003/004/005/006, with the benign `admin's guide and 'tips'` shape kept
+  clean. Quoted operands over 64 chars and generic function comparisons
+  remain bounded limitations.
+- **XSS/scheme coverage:** quote-aware NG-009/NG-027 handler window (raw
+  `;`/`>` inside a quoted attribute no longer bypasses; 192-char bound kept),
+  NG-008/NG-012 tab/LF/CR and entity-letter/colon scheme spellings, leading
+  C0 controls, and a raster `data:image/...;base64` exemption so legitimate
+  image data URIs in GET pass NG-012/NG-030.
+- **Code injection / wrappers:** NG-010 `$HTTP_*_VARS` and bare superglobal
+  names, NG-011 `file_get_contents`/`readfile`/`highlight_file`/
+  `show_source`/`call_user_func_array`/`parse_str`, NG-012 `file://`,
+  `rar://`, `ogg://`, `compress.zlib://`, `ssh2://` wrappers.
+- **Sensitive files:** credential/dot-directory names (`.aws`, `.ssh`,
+  `.docker`, `.idea`, `.vscode`, `.kube`, `.gnupg`, `.npmrc`, `.netrc`,
+  `.DS_Store`), `web.config`, key material (`id_rsa*`, `*.key|pem|p12|pfx`),
+  generic config/log extensions, editor `~` backups, wider backup-archive
+  suffixes, `.htaccess.txt`-style copies, query-string mirrors (NG-013), and
+  Windows/NTFS terminators (trailing dots/spaces, `::$DATA`) in
+  NG-018–NG-023. Hardening companions mirror the new names.
+- **Path signatures (NG-027):** tautology, time-based SQL, `javascript:`/
+  `data:text/html`, superglobals, code-exec functions, stream wrappers,
+  `information_schema`, and `;`/`|` shell commands in the path now match;
+  `;jsessionid=` and ordinary slugs stay clean.
+- **Shell injection (NG-030):** versioned interpreters (`python3`, `php8.2`),
+  wrappers (`sudo`, `timeout 5`, `FOO=bar`, `xargs`, `busybox`, redirections),
+  `${IFS}`/`$IFS$9` separators, generalized `/bin` paths, `ash`/`ksh`/`pwsh`/
+  `ncat`/`socat`, Windows `dir`/`net`/`type`/`systeminfo`/`ipconfig`/
+  `certutil`, and everyday commands (`tac`, `more`, `sort`, `cp`, `mv`,
+  `touch`). Pipe/semicolon lists containing a command word (`fields=name|id`)
+  remain a documented false-positive class; quote-split command names
+  (`wh''oami`) remain a bounded limitation.
+- **2026-12-29 audit fixes:** narrowed NG-030's raster `data:image/*;base64,`
+  exemption so `image/png;whoami` / `image/png|id` / `image/png%26id` /
+  `image/png;base64+/etc/passwd` can no longer bypass NG-030; tightened
+  NG-003 stacked-query verb/object pairing (`DROP`/`ALTER`/`TRUNCATE` +
+  object, `INSERT INTO`, `DELETE FROM`) so `; update from yesterday` no
+  longer false-positives; aligned NG-013 `id_rsa.pub` negative handling
+  with NG-022; lowered `NGINX_MAP_PATTERN_LIMIT` to 3360 so wrapped map lines
+  stay <= 3400 chars; removed duplicate negative examples in NG-021/NG-027;
+  made new Windows symlink unit tests skip gracefully without symlink
+  privilege; aligned `docs/en/release-process.md` with tracked `dist-release/`.
+- **NG-103:** reverse CRLF (`%0a%0d`) and `INTERSECT`/`EXCEPT` added.
+
+### Fixed
+
+- **NG-001 false positive:** ordinary multiline form values
+  (`message=Hello%0d%0aWorld`, textarea/address CRLF, which browsers produce
+  normally) no longer block; NUL and CRLF header-injection shapes
+  (CRLF + header-like token or second CRLF) still block.
+- **Release archive self-containment:** the zip now ships
+  `rules/registry/rules.json`, `scripts/build.py`, and the companion rule
+  sources (66 -> 73 members), so the documented Nginx install and exclusions
+  workflow runs from the extracted archive. Package verification now
+  smoke-tests a real Nginx install/remove round-trip, the exclusions
+  compiler, and `build.py --check` from the extracted tree (status-only smoke
+  previously masked the broken archive), rejects symlink/non-regular zip
+  members, shape-checks manifest provenance, and builds via `mkstemp`.
+- **Nginx maps:** patterns over the Nginx config-parameter limit are split
+  into sub-maps plus a combiner map (NG-006, NG-013, NG-030); no generated
+  maps line exceeds 3400 chars.
+- **Installers:** Nginx installer refuses symlinked/non-regular install-dir
+  destinations, keeps backups out of `sites-enabled` reached through a
+  differently-named symlink, validates the resolved `--install-dir`, parses
+  Allman-style braces, and `remove` gained the lost-update guard. Apache
+  installer refuses a target created between read and write (no silent
+  overwrite without backup), warns that in-block manual edits are replaced
+  wholesale and when hardlinks would diverge, and cleans partial backups.
+- **Exclusions compiler:** registry-version semver validation, `--output`
+  aliasing the config/registry refused, `mkstemp` atomic write with mode
+  preservation, and caps on hosts/path/reason/rendered line length.
+- **Tooling honesty:** evaluator rejects empty corpora and cross-corpus
+  duplicate IDs; soak verdict fails on monitor/disabled 403s, 5xx, untested
+  traffic classes, and non-http(s) targets; bench records status counts and
+  warmup errors; benchmark comparison rejects NaN/empty snapshots and checks
+  p95; link checker ignores fenced headings as anchors and catches
+  repository-escaping links; metadata validator derives documented CLI flags
+  from the scripts and rejects apply-flags on read-only subcommands.
+- **Docs:** corrected the modes ADR `$host` -> `$server_name`, in-place
+  Apache upgrade guidance (EN/FA), read-only Nginx subcommand flags,
+  stale pre-merge/performance sentences, roadmap 1.0.0 endpoint, historical
+  banner pointers, competitive-analysis/parity counts, and explicit
+  cookie/referer/user-agent payload scope and bounded-window limitations.
+
+### Known limitations (unchanged unless noted)
+
+- Cookie, referer, and user-agent **payloads** are not inspected in core
+  (cookie CRLF/NUL only; optional bots module covers UA/referer signatures).
+  Whether to add core cookie-payload inspection is an owner decision.
+- Bounded windows remain: NG-009/NG-027 192-char handler window, SQL comment
+  bounds, NG-006 64-char quoted operands. Attribute-context XSS without `<`,
+  quote-split shell command names, and double-decoding applications remain
+  outside signature coverage.
+- LiteSpeed/OpenLiteSpeed unverified; long production-like FP soak
+  outstanding; performance figures predate the larger 1.1.1/1.1.2 ruleset
+  and need re-measurement.
+
 ## [1.1.1] — 2026-12-23
 
 Final-round adversarial audit fixes on top of the unpublished 1.1.0 tree

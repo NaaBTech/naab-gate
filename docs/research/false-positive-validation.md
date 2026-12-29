@@ -2,7 +2,7 @@
 
 > **Historical snapshot — superseded.** Numbers and architecture in this document
 > predate the current tree (execution modes, Nginx exclusions/installer, NG-030).
-> See `docs/roadmap/DEVELOPMENT-STATUS.md` and `CHANGELOG.md` [Unreleased] for current state.
+> See `docs/roadmap/DEVELOPMENT-STATUS.md` and `CHANGELOG.md` [1.1.2] for current state.
 
 
 | Item | Detail |

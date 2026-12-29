@@ -128,25 +128,23 @@ def _hex_alt(ranges):
 def _parse_class(pattern, i):
     """Parse a [...] class at pattern[i]. Return (raw, ranges, ok):
     raw is the verbatim class text, ranges the decoded-char ranges it
-    denotes, ok=False when the class must be left unexpanded (negated
-    classes, \\s/\\S/\\W/\\D members, POSIX classes, malformed)."""
+    denotes, ok=False when the class must be left unexpanded
+    (\\s/\\S/\\W/\\D members, POSIX classes, malformed, and negated
+    classes that are not word-boundary idioms -- see below). The fourth
+    return value flags a negated class that expand_encoded must expand
+    with decoded-boundary semantics."""
     n = len(pattern)
     j = i + 1
+    negated = False
     if j < n and pattern[j] == "^":
-        # Negated class: an encoded spelling starts with '%', which is
-        # almost never a member of the negated set, so [^>] etc. already
-        # behave sensibly on raw text. Left alone (documented residual:
-        # [^A-Za-z0-9_] also matches the '%' of an encoded word char).
-        j += 1
-        if j < n and pattern[j] == "]":
-            j += 1
-        while j < n and pattern[j] != "]":
-            j += 2 if pattern[j] == "\\" else 1
-        return pattern[i:j + 1], None, False
-    if j < n and pattern[j] == "]":
+        negated = True
         j += 1
     members = []  # list of (kind, value): kind 'char' (codepoint) or 'ranges'
     ok = True
+    if j < n and pattern[j] == "]":
+        # A ']' immediately after '[' or '[^' is a literal member.
+        members.append(("char", ord("]")))
+        j += 1
     while j < n and pattern[j] != "]":
         if pattern[j] == "\\" and j + 1 < n:
             nxt = pattern[j + 1]
@@ -163,36 +161,64 @@ def _parse_class(pattern, i):
         if pattern[j] == "[" and pattern[j + 1:j + 2] == ":":
             ok = False
         # Range x-y (a '-' that is not first/last and follows a char).
+        # The high endpoint may be escaped (\\xNN or \\punct).
         if (members and members[-1][0] == "char" and pattern[j] == "-"
                 and j + 1 < n and pattern[j + 1] != "]"):
             hi_ch = pattern[j + 1]
+            consumed = 2
             if hi_ch == "\\":
-                ok = False
-                j += 1
-                continue
+                if (j + 4 < n and pattern[j + 2] == "x"
+                        and pattern[j + 3] in _HEX and pattern[j + 4] in _HEX):
+                    hi_val = int(pattern[j + 3:j + 5], 16)
+                    consumed = 5
+                elif j + 2 < n and not pattern[j + 2].isalnum():
+                    hi_val = ord(pattern[j + 2])
+                    consumed = 3
+                else:
+                    ok = False
+                    j += 1
+                    continue
+            else:
+                hi_val = ord(hi_ch)
             lo = members.pop()[1]
-            if lo > ord(hi_ch):
+            if lo > hi_val:
                 ok = False
-            members.append(("ranges", [(lo, ord(hi_ch))]))
-            j += 2
+            members.append(("ranges", [(lo, hi_val)]))
+            j += consumed
             continue
         members.append(("char", ord(pattern[j])))
         j += 1
     if j >= n:
-        return pattern[i:], None, False
+        return pattern[i:], None, False, False
     raw = pattern[i:j + 1]
     if not ok or not members:
-        return raw, None, False
+        return raw, None, False, False
     # Only expand classes whose members are all ASCII alphanumerics,
     # underscore, or literal punctuation with a meaningful %XX spelling.
     ranges = []
     for kind, value in members:
         if kind == "ranges":
             ranges.extend(value)
-        elif value < 0x80 and (chr(value).isalnum() or chr(value) in "_-./&;=<>:'`~,@!"):
+        elif value < 0x80 and (chr(value).isalnum() or chr(value) in "_-./&;=<>:'`~,@!^]"):
             ranges.append((value, value))
         else:
-            return raw, None, False
+            return raw, None, False, False
+    if negated:
+        # Expand only word-boundary idioms ([^A-Za-z0-9_], [^A-Za-z0-9_.],
+        # [^A-Za-z0-9_=], [^A-Za-z0-9_.\-&;], ...): members subset of
+        # word chars plus boundary punctuation. Left unexpanded, such a
+        # class matches the '%' of an encoded punctuation mark and then
+        # strands the keyword behind its hex digits ("%28union" evaded
+        # every boundary-guarded rule), and it false-fires on encoded
+        # letters after a keyword ("select%61"). Separator/content
+        # classes ([^>&;], [^'%], [^*], [^\r\n], ...) keep raw-text
+        # semantics on purpose: encoded separators stay inside one
+        # parameter value and must remain crossable.
+        allowed = set(range(0x30, 0x3A)) | set(range(0x41, 0x5B)) \
+            | set(range(0x61, 0x7B)) | {ord(c) for c in "_.-=&;"}
+        member_values = {v for lo, hi in ranges for v in range(lo, hi + 1)}
+        if not member_values <= allowed:
+            return raw, None, False, False
     # Patterns ship case-insensitive ([NC] / ~*), so [a-z] also denotes
     # A-Z: the encoded form must include both encoded cases (%41 = 'A').
     extra = []
@@ -201,7 +227,7 @@ def _parse_class(pattern, i):
             o_lo, o_hi = max(lo, a_lo), min(hi, a_hi)
             if o_lo <= o_hi:
                 extra.append((o_lo + shift, o_hi + shift))
-    return raw, ranges + extra, True
+    return raw, ranges + extra, True, negated
 
 
 def expand_encoded(pattern):
@@ -218,8 +244,11 @@ def expand_encoded(pattern):
     to the exact encoded digit/word sets; \\s, \\b, \\S, \\W, \\D
     are left alone (patterns list %09/%0a/... explicitly where needed).
     Positive character classes of alphanumerics/punctuation expand to
-    (?:[class]|%<hex-set>); negated classes are left alone (see
-    _parse_class). Syntactic characters (groups, alternation, quantifiers,
+    (?:[class]|%<hex-set>); negated word-boundary classes ([^A-Za-z0-9_]
+    and kin) expand to decoded-boundary form so encoded punctuation
+    ("%28union") still counts as a boundary and encoded letters
+    ("select%61") do not; other negated classes keep raw-text semantics
+    (see _parse_class). Syntactic characters (groups, alternation, quantifiers,
     anchors, wildcard) are never expanded.
     """
     out = []
@@ -250,8 +279,17 @@ def expand_encoded(pattern):
                 out.append(f"(?:\\{nxt}|%{code:02x})")
             i += 2; continue
         if ch == "[":
-            raw, ranges, ok = _parse_class(pattern, i)
-            if ok:
+            raw, ranges, ok, negated = _parse_class(pattern, i)
+            if ok and negated:
+                # Decoded-boundary semantics for [^SET]: a raw char outside
+                # SET (and not '%'), or a %XX whose decoded byte is
+                # outside SET, or a literal '%' not starting a %XX.
+                # Insert % right after [^ (appending before ] would
+                # turn a trailing _- into the range _-%).
+                raw_branch = raw[:2] + "%" + raw[2:]
+                out.append(
+                    f"(?:{raw_branch}|%(?!{_hex_alt(ranges)})(?:[0-9a-f]{{2}})?)")
+            elif ok:
                 out.append(f"(?:{raw}|%{_hex_alt(ranges)})")
             else:
                 out.append(raw)
@@ -270,7 +308,7 @@ def expand_encoded(pattern):
                     if pattern[j] == "\\":
                         j += 2; continue
                     if pattern[j] == "[":
-                        raw, _ranges, _ok = _parse_class(pattern, j)
+                        raw, _ranges, _ok, _neg = _parse_class(pattern, j)
                         j += len(raw); continue
                     if pattern[j] == "(":
                         depth += 1
@@ -316,9 +354,18 @@ def effective_pattern(rule):
     return pattern
 
 
+def _reject_duplicate_keys(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
 def load_registry():
     with open(REGISTRY, encoding="utf-8") as fh:
-        return json.load(fh)
+        return json.load(fh, object_pairs_hook=_reject_duplicate_keys)
 
 
 def validate(data):
@@ -392,8 +439,12 @@ def validate(data):
             errors.append(f"{rid}: pattern is {len(pattern)} chars (cap 4096; ReDoS/review hazard)")
         if pattern[0] in "!<>=-":
             errors.append(f"{rid}: pattern starts with {pattern[0]!r} (Apache RewriteCond operator, not regex)")
-        if re.search(r"\$[A-Za-z_]", pattern):
+        if re.search(r"(?<!\\)\$[A-Za-z_]", pattern):
             errors.append(f"{rid}: pattern contains $name (Nginx map variable interpolation hazard)")
+        if re.search(r"(?<!\\)\$\{|(?<!\\)\$[0-9]|%\{", pattern):
+            errors.append(f"{rid}: pattern contains ${{...}}/$<digit>/%{{...}} (Nginx/Apache interpolation or backreference hazard; engines diverge)")
+        if re.search(r"\\[1-9]", pattern):
+            errors.append(f"{rid}: pattern contains a backreference (\\1-\\9 breaks under mixed percent-encoding and diverges across engines)")
         if "(?P<" in pattern or "(?<" in pattern.replace("(?<=", "").replace("(?<!", ""):
             errors.append(f"{rid}: pattern contains a named capture (collides with generated Nginx variables)")
         if "\\u" in pattern:
@@ -573,6 +624,161 @@ def render_nginx_mode_default(version):
     return "\n".join(lines) + "\n"
 
 
+
+# Nginx refuses config parameters longer than ~4 KB ("too long parameter"),
+# and a map regex is one quoted parameter. Effective patterns above the
+# limit are split into several maps whose OR is the original pattern:
+# top-level alternation branches are chunked, and when a single branch is
+# still too long, a non-quantified alternation group inside it is split
+# into branch subsets (prefix + subset + suffix variants). Quantified or
+# lookaround groups are never split (that would change semantics).
+NGINX_MAP_PATTERN_LIMIT = 3360
+
+
+def _split_top_level(pattern):
+    """Split a pattern at depth-0 '|' (unwrapping one outer (?:...) )."""
+    body = pattern
+    if body.startswith("(?:") and body.endswith(")"):
+        depth = 0
+        wraps = True
+        i = 0
+        while i < len(body):
+            ch = body[i]
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0 and i < len(body) - 1:
+                    wraps = False
+                    break
+            i += 1
+        if wraps:
+            body = body[3:-1]
+    parts, depth, cur, i, in_class = [], 0, "", 0, False
+    while i < len(body):
+        ch = body[i]
+        if ch == "\\":
+            cur += body[i:i + 2]
+            i += 2
+            continue
+        if in_class:
+            cur += ch
+            if ch == "]":
+                in_class = False
+            i += 1
+            continue
+        if ch == "[":
+            in_class = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch == "|" and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+        i += 1
+    parts.append(cur)
+    return parts
+
+
+def _alternation_groups(pattern):
+    """Yield (start, end, branches) for non-quantified (?:a|b|...) groups
+    that are not inside a lookaround. end is just past the closing ')'."""
+    stack = []  # (start, kind, branch_starts, in_lookaround)
+    i, in_class = 0, False
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if in_class:
+            if ch == "]":
+                in_class = False
+            i += 1
+            continue
+        if ch == "[":
+            in_class = True
+            i += 1
+            continue
+        if ch == "(":
+            kind = "capture"
+            if pattern.startswith("(?:", i):
+                kind = "noncapture"
+            elif pattern.startswith("(?=", i) or pattern.startswith("(?!", i) \
+                    or pattern.startswith("(?<=", i) or pattern.startswith("(?<!", i):
+                kind = "lookaround"
+            in_la = kind == "lookaround" or bool(stack and stack[-1][3])
+            stack.append([i, kind, [i], in_la])
+            i += 1
+            continue
+        if ch == "|" and stack:
+            stack[-1][2].append(i)
+            i += 1
+            continue
+        if ch == ")" and stack:
+            start, kind, bars, in_la = stack.pop()
+            following = pattern[i + 1:i + 2]
+            if (kind == "noncapture" and not in_la and len(bars) > 1
+                    and following not in ("?", "*", "+", "{")):
+                inner = pattern[start + 3:i]
+                branches = _split_top_level(inner)
+                if len(branches) > 1:
+                    yield start, i + 1, branches
+            i += 1
+            continue
+        i += 1
+
+
+def split_pattern_for_nginx(pattern, limit=NGINX_MAP_PATTERN_LIMIT):
+    """Return patterns whose OR equals `pattern`, each <= limit chars
+    (best effort: a pattern with no splittable alternation is returned
+    as-is and nginx -t will judge it)."""
+    if len(pattern) <= limit:
+        return [pattern]
+    branches = _split_top_level(pattern)
+    if len(branches) > 1:
+        chunks, cur = [], ""
+        for branch in branches:
+            piece = branch if not cur else cur + "|" + branch
+            if len(piece) + 4 <= limit or not cur:
+                cur = piece
+            else:
+                chunks.append(cur)
+                cur = branch
+        if cur:
+            chunks.append(cur)
+        out = []
+        for chunk in chunks:
+            wrapped = chunk if chunk == pattern else f"(?:{chunk})"
+            out.extend(split_pattern_for_nginx(wrapped, limit))
+        return out
+    # Single branch: split the alternation group that most reduces the
+    # longest variant.
+    best = None
+    for start, end, group_branches in _alternation_groups(pattern):
+        if len(group_branches) < 2:
+            continue
+        half = len(group_branches) // 2
+        variants = []
+        for subset in (group_branches[:half], group_branches[half:]):
+            variants.append(pattern[:start] + "(?:"
+                            + "|".join(subset) + ")" + pattern[end:])
+        score = max(len(v) for v in variants)
+        if best is None or score < best[0]:
+            best = (score, variants)
+    if best is None or best[0] >= len(pattern):
+        return [pattern]
+    out = []
+    for variant in best[1]:
+        out.extend(split_pattern_for_nginx(variant, limit))
+    return out
+
+
 def render_nginx_maps(rules, version, optional):
     title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
     lines = [
@@ -585,10 +791,27 @@ def render_nginx_maps(rules, version, optional):
     ]
     for rule in rules:
         lines.append(f"# {rule['id']} {rule['name']} [{rule['severity']}/{rule['confidence']}]")
-        lines.append(f"map {_nginx_var(rule)} {_nginx_id_var(rule)} {{")
-        lines.append(f'    "~*{effective_pattern(rule)}" "{rule["id"]}";')
-        lines.append('    default "";')
-        lines.append("}")
+        parts = split_pattern_for_nginx(effective_pattern(rule))
+        if len(parts) == 1:
+            lines.append(f"map {_nginx_var(rule)} {_nginx_id_var(rule)} {{")
+            lines.append(f'    "~*{parts[0]}" "{rule["id"]}";')
+            lines.append('    default "";')
+            lines.append("}")
+        else:
+            # Pattern exceeds the nginx config-parameter limit: split
+            # into sub-maps and OR them through a combiner map.
+            sub_vars = []
+            for idx, part in enumerate(parts):
+                sub_var = f"{_nginx_id_var(rule)}_{idx}"
+                sub_vars.append(sub_var)
+                lines.append(f"map {_nginx_var(rule)} {sub_var} {{")
+                lines.append(f'    "~*{part}" "{rule["id"]}";')
+                lines.append('    default "";')
+                lines.append("}")
+            lines.append(f'map "{"".join(sub_vars)}" {_nginx_id_var(rule)} {{')
+            lines.append(f'    "~{rule["id"]}" "{rule["id"]}";')
+            lines.append('    default "";')
+            lines.append("}")
         lines.append("")
     lines.append(f"# END NAAB GATE {version}")
     return "\n".join(lines) + "\n"

@@ -17,7 +17,9 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_REGISTRY = ROOT / "rules" / "registry" / "rules.json"
@@ -44,11 +46,21 @@ class ExclusionError(Exception):
     pass
 
 
+def _reject_duplicate_keys(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
 def load_json(path):
     path = pathlib.Path(path)
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return json.loads(path.read_text(encoding="utf-8"),
+                          object_pairs_hook=_reject_duplicate_keys)
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise ExclusionError(f"cannot read JSON {path}: {exc}") from exc
 
 
@@ -86,14 +98,21 @@ def validate_exclusions(data, valid_rule_ids):
             errors.append(f"{label}: non-empty 'reason' string is required")
         elif any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in reason):
             errors.append(f"{label}: 'reason' must not contain control characters")
+        elif len(reason) > 500:
+            errors.append(f"{label}: 'reason' too long ({len(reason)} > 500)")
 
         hosts = entry.get("hosts")
         if hosts is not None:
             if not isinstance(hosts, list) or not hosts:
                 errors.append(f"{label}: 'hosts' must be a non-empty array when provided")
+            elif len(hosts) > 32:
+                errors.append(
+                    f"{label}: too many hosts ({len(hosts)} > 32; the rendered "
+                    "map line must stay within Nginx config parameter limits)")
             else:
                 for h in hosts:
-                    if not isinstance(h, str) or not HOST_RE.fullmatch(h) or ".." in h:
+                    if not isinstance(h, str) or len(h) > 253 or \
+                            not HOST_RE.fullmatch(h) or ".." in h:
                         errors.append(f"{label}: invalid hostname {h!r}")
 
         methods = entry.get("methods")
@@ -113,6 +132,8 @@ def validate_exclusions(data, valid_rule_ids):
                 errors.append(f"{label}: 'path_prefix' must be a string starting with '/'")
             elif ".." in path_prefix:
                 errors.append(f"{label}: 'path_prefix' must not contain '..'")
+            elif len(path_prefix) > 512:
+                errors.append(f"{label}: 'path_prefix' too long ({len(path_prefix)} > 512)")
             elif any(ch in path_prefix for ch in "\r\n\t \"'$;#|\\") or \
                     any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in path_prefix):
                 # Backslash is forbidden: Nginx unescapes \\ inside quoted
@@ -248,7 +269,19 @@ def main(argv=None):
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    rules = registry.get("rules", [])
+    if not isinstance(registry, dict) or not isinstance(registry.get("rules"), list) \
+            or not all(isinstance(r, dict) and isinstance(r.get("id"), str)
+                       for r in registry["rules"]):
+        print("ERROR: registry must be an object with a 'rules' array of "
+              "objects carrying string 'id's", file=sys.stderr)
+        return 1
+    version = registry.get("registry_version")
+    if not isinstance(version, str) or not re.fullmatch(
+            r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
+        print(f"ERROR: registry_version {version!r} is not a clean semver "
+              "token; refusing to embed it in generated markers", file=sys.stderr)
+        return 1
+    rules = registry["rules"]
     valid_ids = {r["id"] for r in rules}
     errors = validate_exclusions(exclusions, valid_ids)
     if errors:
@@ -259,9 +292,17 @@ def main(argv=None):
 
     for warning in exclusion_warnings(exclusions):
         print(f"WARNING: {warning}", file=sys.stderr)
-    rendered = render_exclusions_maps(
-        rules, exclusions, registry.get("registry_version", "0.0.0"))
+    rendered = render_exclusions_maps(rules, exclusions, version)
+    if any(len(line) > 3400 for line in rendered.splitlines()):
+        print("ERROR: rendered exclusions map line exceeds 3400 chars "
+              "(Nginx config parameter limit); split the entry", file=sys.stderr)
+        return 1
     out_path = pathlib.Path(args.output)
+    for src_label, src in (("config", args.config), ("registry", args.registry)):
+        if out_path.resolve() == pathlib.Path(src).resolve():
+            print(f"ERROR: --output must not alias the {src_label} file "
+                  f"({src}); refusing to destroy it", file=sys.stderr)
+            return 1
     if args.check:
         current = out_path.read_text(encoding="utf-8").replace("\r\n", "\n") if out_path.exists() else None
         if current != rendered:
@@ -274,9 +315,27 @@ def main(argv=None):
         print(f"ERROR: --output is a directory: {out_path}", file=sys.stderr)
         return 1
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out_path.with_name(out_path.name + ".naabgate-tmp")
-    tmp.write_bytes(rendered.encode("utf-8"))
-    os.replace(tmp, out_path)
+    # mkstemp (O_EXCL, unpredictable): a pre-planted symlink at a fixed
+    # tmp name must not redirect the write or change another file's mode.
+    fd, tmp_name = tempfile.mkstemp(prefix=".naabgate-excl-", suffix=".tmp",
+                                    dir=str(out_path.parent))
+    tmp = pathlib.Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(rendered.encode("utf-8"))
+            fh.flush()
+            os.fsync(fh.fileno())
+        if out_path.exists() and not out_path.is_symlink():
+            shutil.copymode(out_path, tmp)
+        else:
+            os.chmod(tmp, 0o644)
+        os.replace(tmp, out_path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
     print(f"OK: {len(exclusions['exclusions'])} Nginx exclusion(s) validated -> {out_path}")
     return 0
 

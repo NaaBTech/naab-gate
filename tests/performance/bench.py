@@ -17,6 +17,7 @@ Usage:
       [--requests 1200] [--concurrency 8] [--output results.json]
 """
 import argparse
+import collections
 import http.client
 import json
 import pathlib
@@ -75,6 +76,7 @@ def one_request(port, case, conn=None):
 def run_phase(port, corpus, n_requests, concurrency):
     latencies = []
     errors = 0
+    statuses = collections.Counter()
     lock = threading.Lock()
     idx = {"i": 0}
 
@@ -88,9 +90,10 @@ def run_phase(port, corpus, n_requests, concurrency):
                     idx["i"] += 1
                 case = corpus[i % len(corpus)]
                 try:
-                    ms, _status = one_request(port, case, conn)
+                    ms, status = one_request(port, case, conn)
                     with lock:
                         latencies.append(ms)
+                        statuses[str(status)] += 1
                 except Exception:
                     with lock:
                         errors += 1
@@ -118,6 +121,8 @@ def run_phase(port, corpus, n_requests, concurrency):
         "requests": n_requests,
         "concurrency": concurrency,
         "errors": errors,
+        "status_counts": dict(sorted(statuses.items())),
+        "server_errors": sum(c for code, c in statuses.items() if int(code) >= 500),
         "elapsed_s": round(elapsed, 3),
         "requests_per_s": round(n / elapsed, 1) if elapsed else None,  # completed, not requested
         "mean_ms": round(statistics.mean(latencies), 3) if n else None,
@@ -152,10 +157,10 @@ def _bench_apache(binary, workdir, corpus, attack_corpus, requests_n, concurrenc
         ]
         for label, htaccess, use_corpus in configs:
             inst.set_htaccess(htaccess)
-            run_phase(inst.port, use_corpus, 100, 4)
+            warm = run_phase(inst.port, use_corpus, 100, 4)
             seq = run_phase(inst.port, use_corpus, requests_n, 1)
             par = run_phase(inst.port, use_corpus, requests_n, concurrency)
-            phases[label] = {"sequential": seq, "concurrent": par}
+            phases[label] = {"warmup": warm, "sequential": seq, "concurrent": par}
             print(f"[apache] {label}: seq {seq['requests_per_s']} req/s (mean {seq['mean_ms']} ms, p95 {seq['p95_ms']} ms) | "
                   f"conc{concurrency} {par['requests_per_s']} req/s (p95 {par['p95_ms']} ms), errors={seq['errors']}/{par['errors']}")
     finally:
@@ -198,10 +203,10 @@ def _bench_nginx(binary, workdir, corpus, attack_corpus, requests_n, concurrency
         for label, m_txt, s_txt, mode_txt, e_txt, use_corpus in configs:
             inst.set_includes(m_txt, s_txt, mode_txt, e_txt)
             inst.reload()
-            run_phase(inst.port, use_corpus, 100, 4)
+            warm = run_phase(inst.port, use_corpus, 100, 4)
             seq = run_phase(inst.port, use_corpus, requests_n, 1)
             par = run_phase(inst.port, use_corpus, requests_n, concurrency)
-            phases[label] = {"sequential": seq, "concurrent": par}
+            phases[label] = {"warmup": warm, "sequential": seq, "concurrent": par}
             print(f"[nginx] {label}: seq {seq['requests_per_s']} req/s (mean {seq['mean_ms']} ms, p95 {seq['p95_ms']} ms) | "
                   f"conc{concurrency} {par['requests_per_s']} req/s (p95 {par['p95_ms']} ms), errors={seq['errors']}/{par['errors']}")
     finally:
@@ -278,6 +283,8 @@ def main():
         for mode, snap in modes.items():
             if snap["errors"] > 0:
                 failures.append(f"{label}/{mode}: {snap['errors']} error(s)")
+            if snap.get("server_errors", 0) > 0:
+                failures.append(f"{label}/{mode}: {snap['server_errors']} 5xx response(s)")
             if snap["mean_ms"] is None:
                 failures.append(f"{label}/{mode}: no completed requests")
     for failure in failures:

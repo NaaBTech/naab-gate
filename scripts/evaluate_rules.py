@@ -64,7 +64,7 @@ def _extract_target(case, rule):
         # is the raw target. Patterns are anchored to tolerate both.
         return f"{case.get('method', 'GET')} {path} HTTP/1.1"
     if target == "REQUEST_METHOD":
-        return case["method"]
+        return case.get("method", "GET")
     if target == "HTTP_COOKIE":
         return headers.get("cookie", "")
     if target == "HTTP_USER_AGENT":
@@ -78,10 +78,30 @@ def _safe_div(num, den):
     return round(num / den, 4) if den else None
 
 
+def _load_json(path):
+    def reject(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"{path}: duplicate JSON key {key!r}")
+            obj[key] = value
+        return obj
+    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"),
+                      object_pairs_hook=reject)
+
+
 def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
-    reg = json.loads(pathlib.Path(registry_path).read_text(encoding="utf-8"))
-    mal_ds = json.loads(pathlib.Path(mal_path).read_text(encoding="utf-8"))
-    ben_ds = json.loads(pathlib.Path(ben_path).read_text(encoding="utf-8"))
+    reg = _load_json(registry_path)
+    mal_ds = _load_json(mal_path)
+    ben_ds = _load_json(ben_path)
+    for name, ds in (("malicious", mal_ds), ("benign", ben_ds)):
+        if not isinstance(ds, dict) or not isinstance(ds.get("cases"), list) \
+                or not ds["cases"]:
+            raise ValueError(
+                f"{name} corpus must contain a non-empty 'cases' array; "
+                "an empty corpus would pass vacuously")
+        if not ds.get("dataset_version"):
+            raise ValueError(f"{name} corpus missing 'dataset_version'")
 
     core_rules = [r for r in reg["rules"] if r["module"] == "core" and r["default_enabled"]]
     compiled = [(r, re.compile(build_mod.effective_pattern(r), re.IGNORECASE | re.ASCII)) for r in core_rules]
@@ -106,9 +126,11 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
         for r in core_rules
     }
 
+    seen_ids = set()  # across BOTH corpora: IDs must be globally unique
     for ds_name, ds in (("malicious", mal_ds), ("benign", ben_ds)):
-        seen_ids = set()
         for case in ds["cases"]:
+            if not isinstance(case, dict):
+                raise ValueError(f"{ds_name} case is not an object: {case!r}")
             if not isinstance(case.get("expected_detect"), bool):
                 raise ValueError(
                     f"{ds_name} case {case.get('id')!r} missing explicit boolean 'expected_detect'")
@@ -117,6 +139,11 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
             seen_ids.add(case["id"])
             if not isinstance(case.get("path"), str) or not isinstance(case.get("method", "GET"), str):
                 raise ValueError(f"{ds_name} case {case['id']!r} missing string 'path'/'method'")
+            headers = case.get("headers", {})
+            if not isinstance(headers, dict) or not all(
+                    isinstance(k, str) and isinstance(v, str)
+                    for k, v in headers.items()):
+                raise ValueError(f"{ds_name} case {case['id']!r} 'headers' must be a string map")
 
     for case in mal_ds["cases"]:
         expected = case["expected_detect"]
@@ -317,7 +344,11 @@ def main(argv=None):
     parser.add_argument("--fail-on-fp", action="store_true", help="exit 1 if any benign case is falsely matched")
     args = parser.parse_args(argv)
 
-    report = evaluate()
+    try:
+        report = evaluate()
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"FAIL: evaluation input invalid: {exc}", file=sys.stderr)
+        return 1
     print(
         f"Eval: TP={report['tp']} TN={report['tn']} FP={report['fp']} FN={report['fn']} "
         f"precision={report['precision']} recall={report['recall']} fpr={report['fpr']}")

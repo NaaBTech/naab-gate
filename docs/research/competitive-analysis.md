@@ -1,5 +1,9 @@
 # NaaB Gate — Competitive & Technical Research
 
+> **Historical snapshot — superseded in part.** NaaB Gate figures below predate
+> the current tree (30 core rules, Apache + Nginx editions, execution modes).
+> See `docs/roadmap/DEVELOPMENT-STATUS.md` and `CHANGELOG.md` [1.1.2].
+
 | Item | Detail |
 |---|---|
 | Date of research | 2026-12-18 |
@@ -222,7 +226,7 @@ is out of scope for a shared-hosting `.htaccess` product; nothing was reused.
 | htpw | `.htaccess` hardening | Apache, WP only | specific paths, UA | hardening + scanner UA | 403 / Files deny | none | edit file | GPL-3.0 |
 | ModSecurity + CRS | native module/connector engine | Apache/nginx/IIS, C/C++ | args, headers, body, files, phases | signatures + anomaly scoring, paranoia levels | phase actions, disruptive/non-disruptive | JSON audit log | SecRules, exclusions, PL tuning | Apache-2.0 |
 | SamWaf | reverse proxy (Go) | Linux/Windows/ARM, Docker | proxied HTTP incl. body | lists + CC heuristics | proxy 403 | DB + UI attack logs | web UI | Apache-2.0 |
-| **NaaB Gate (this product)** | **mod_rewrite per-rule blocks + E-flag attribution** | **Apache 2.4 `.htaccess`** | **QS, URI, raw request line, cookie, method (+UA/referrer in optional module)** | **small tested signature set, severity/confidence metadata** | **403 with rule-ID env var** | **access-log rule ID via advanced vhost config; honest `.htaccess`-only limits** | **per-rule/path-scoped E-flag exclusions, global off-switch** | **AGPL-3.0** |
+| **NaaB Gate (this product)** | **mod_rewrite per-rule blocks + E-flag attribution** | **Apache 2.4 `.htaccess` + Nginx map/server** | **QS, URI, raw request line, cookie, method (+UA/referrer in optional module)** | **small tested signature set, severity/confidence metadata** | **403 with rule-ID env var** | **access-log rule ID via advanced vhost config; honest `.htaccess`-only limits** | **per-rule/path-scoped E-flag exclusions, global off-switch** | **AGPL-3.0** |
 
 Performance evidence: upstream projects publish no reproducible benchmarks (**verified absence**
 in the pages/sources reviewed — claims are qualitative). NaaB Gate therefore measures itself
@@ -232,7 +236,7 @@ performance claims it cannot reproduce.
 ## 11. Cross-cutting conclusions that shaped NaaB Gate
 
 1. **False positives are the product risk, not detection breadth.** Every mature project above
-   evolves by *removing* rules. NaaB Gate ships 29 core rules, each with positive/negative
+   evolves by *removing* rules. NaaB Gate ships 30 core rules (29 at the measured snapshot), each with positive/negative
    corpus entries executed against real Apache, and documents known FP scenarios per rule.
 2. **Configuration context is part of correctness.** `Options`, `Header`, `SetEnv`,
    `ServerSignature` each need specific `AllowOverride`/scope; mixing them into one paste-in

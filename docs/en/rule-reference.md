@@ -1,13 +1,13 @@
 # Rule reference
 
-Generated from `rules/registry/rules.json` (registry 1.1.1, reviewed 2026-12-23).
+Generated from `rules/registry/rules.json` (registry 1.1.2, reviewed 2026-12-28).
 Severity/confidence describe the signature, not your overall security. Every rule below is opt-out individually (see configuration.md).
 
 ## Core rules (30, default enabled)
 
 | ID | Rule | Target | Sev/Conf |
 |---|---|---|---|
-| NG-001 | Null byte or CRLF sequence in query string | QUERY_STRING | high/high |
+| NG-001 | Null byte or CRLF header-injection sequence in query string | QUERY_STRING | high/high |
 | NG-002 | Path traversal sequence in query string | QUERY_STRING | high/medium |
 | NG-003 | UNION SELECT in query string | QUERY_STRING | high/high |
 | NG-004 | SQL time-based delay functions in query string | QUERY_STRING | high/high |
@@ -25,7 +25,7 @@ Severity/confidence describe the signature, not your overall security. Every rul
 | NG-016 | Traversal spelling in raw request line | THE_REQUEST | high/high |
 | NG-017 | Encoded angle brackets in request path | THE_REQUEST | medium/medium |
 | NG-018 | Environment file access in request URI | REQUEST_URI | critical/high |
-| NG-019 | Version-control metadata access in request URI | REQUEST_URI | high/high |
+| NG-019 | Version-control and credential metadata access in request URI | REQUEST_URI | high/high |
 | NG-020 | Apache configuration file access in request URI | REQUEST_URI | high/high |
 | NG-021 | Database dump and backup file access in request URI | REQUEST_URI | high/medium |
 | NG-022 | Server configuration file access in request URI | REQUEST_URI | high/medium |

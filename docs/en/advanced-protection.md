@@ -9,7 +9,7 @@ NaaB Gate Core is intentionally a **lightweight request-shape filter** with zero
 | Request URI path | Yes (`REQUEST_URI` / `THE_REQUEST` / rule path) | Yes (`$request_uri` / `$uri`) | Yes |
 | Query string | Yes (`QUERY_STRING`) | Yes (`$args`) | Yes |
 | HTTP method | Yes (`REQUEST_METHOD`, e.g. `TRACK`; `TRACE`/`CONNECT` are core-handled) | Yes (`$request_method`) | Yes |
-| Selected headers (`Cookie`, optional `User-Agent`/`Referer`) | Yes | Yes | Yes (all headers) |
+| Selected headers (`Cookie`, optional `User-Agent`/`Referer`) | **Partial:** cookie NUL/CRLF only (NG-025); UA/referer signatures only in optional bots module; header payloads otherwise uninspected | **Partial:** same scope as Apache core | Yes (all headers) |
 | Request body (raw POST) | **No** | **No** | Yes |
 | JSON payload | **No** | **No** | Yes |
 | XML payload | **No** | **No** | Yes |

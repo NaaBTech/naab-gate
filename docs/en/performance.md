@@ -41,7 +41,7 @@ product-wide constant.*
 
 ## Where the cost goes
 
-Legitimate traffic evaluates every core rule (30 core rules in 1.1.1, + 3 optional
+Legitimate traffic evaluates every core rule (30 core rules in 1.1.2, + 3 optional
 bots rules when that module is enabled; 29 core at the measured snapshot × up to 3 conditions) because nothing
 matches until the end. Per-directory rewrite also re-runs on internal redirects
 (e.g. `DirectoryIndex`), multiplying cost for `/` on index-serving setups. Attack traffic
@@ -81,7 +81,12 @@ only NaaB Gate's own rules + enforcement gates while preserving downstream WordP
 rewrites — unlike `[L]`), removes the 2 redundant `disabled` `RewriteCond`s from every
 rule and enforcement gate (62 fewer `RewriteCond` evaluations per legitimate request),
 and adds `[S=remaining]` on early rule matches. Linux CI Apache/Nginx benchmark deltas
-remain to be confirmed once the branch is pushed.
+were later confirmed on the merged v1.1 tree by Linux CI; the 1.1.1/1.1.2
+rulesets are larger (`.htaccess` grew from 23269 bytes at 1.1.0 to 35606 at
+1.1.1 and about 55 KB at 1.1.2) and have not been re-benchmarked, so treat
+all figures on this page as dated snapshots, not current-tree measurements.
+Nginx disabled-mode overhead in particular is unverified for 1.1.2 because
+Nginx still evaluates every map regex in disabled mode.
 
 ### Root-cause decomposition of `disabled_mode` (Apache 2.4.54, 1200 req x 3 runs, conc 8)
 

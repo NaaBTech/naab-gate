@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_tag:
-        description: "Optional tag to cross-check against registry_version (e.g. v1.1.1)"
+        description: "Optional tag to cross-check against registry_version (e.g. v1.1.2)"
         required: false
         default: ""
 
