@@ -5,11 +5,11 @@
 شدت/اطمینان، توصیف امضاست نه سطح امنیت کلی شما. هر قاعده به‌صورت جداگانه قابل استثناست
 (به configuration.md مراجعه کنید).
 
-## قواعد هسته (به‌طور پیش‌فرض فعال)
+## قواعد هسته (30 قاعده، به‌طور پیش‌فرض فعال؛ رجیستری 1.1.2)
 
 | شناسه | قاعده | هدف بررسی | شدت/اطمینان |
 |---|---|---|---|
-| NG-001 | بایت تهی یا توالی CRLF در رشتهٔ کوئری | QUERY_STRING | high/high |
+| NG-001 | بایت تهی یا توالی CRLF تزریق هدر در رشتهٔ کوئری | QUERY_STRING | high/high |
 | NG-002 | توالی پیمایش مسیر در کوئری (`../` و شکل‌های کدگذاری‌شده) | QUERY_STRING | high/medium |
 | NG-003 | عبارت UNION SELECT در کوئری | QUERY_STRING | high/high |
 | NG-004 | توابع تأخیر زمانی SQL مانند BENCHMARK و SLEEP | QUERY_STRING | high/high |
@@ -27,7 +27,7 @@
 | NG-016 | شکل‌های پیمایش در خط درخواست خام (THE_REQUEST) | THE_REQUEST | high/high |
 | NG-017 | براکت‌های کدگذاری‌شده `%3C`/`%3E` در مسیر درخواست | THE_REQUEST | medium/medium |
 | NG-018 | دسترسی به فایل `.env` (قالب‌های example مستثنا) | REQUEST_URI | critical/high |
-| NG-019 | دسترسی به متادیتای کنترل نسخه (`.git` و…) | REQUEST_URI | high/high |
+| NG-019 | دسترسی به متادیتای کنترل نسخه و اعتبارنامه (`.git`، `.aws`، `.ssh` و…) | REQUEST_URI | high/high |
 | NG-020 | دسترسی مستقیم به `.htaccess`/`.htpasswd` | REQUEST_URI | high/high |
 | NG-021 | فایل‌های دامپ پایگاه‌داده و پشتیبان | REQUEST_URI | high/medium |
 | NG-022 | فایل‌های پیکربندی سرور و `wp-config.php` | REQUEST_URI | high/medium |
@@ -35,7 +35,7 @@
 | NG-024 | URI بیش‌ازحد بزرگ (≥ 8192) | REQUEST_URI | medium/medium |
 | NG-025 | بایت تهی/CRLF در هدر Cookie | HTTP_COOKIE | medium/medium |
 | NG-026 | متد TRACK (فقط؛ TRACE و CONNECT رفتار هستهٔ آپاچی‌اند) | REQUEST_METHOD | medium/high |
-| NG-027 | امضاهای تزریق در سگمنت مسیر URI | مسیر rewrite | high/medium |
+| NG-027 | امضاهای تزریق در مسیر URI | REQUEST_URI | high/medium |
 | NG-028 | مسیر باینری سیستمی یا `/etc/passwd` در URI | REQUEST_URI | high/high |
 | NG-029 | بک‌اسلش خام در مسیر درخواست | THE_REQUEST | medium/medium |
 | NG-030 | توالی تزریق دستور شل در کوئری (مانند `|whoami` و `;id`) | QUERY_STRING | high/medium |
@@ -43,8 +43,12 @@
 ## ماژول اختیاری بات‌ها (NG-101 تا NG-103)
 
 به‌طور پیش‌فرض **غیرفعال** و فقط با افزودن فایل `bots.htaccess.optional` فعال می‌شود:
-امضاهای اسکنرهای آسیب‌پذیری در User-Agent‏ (NG-101)، بایت تهی/CRLF در User-Agent ‏(NG-102)
-و امضاهای تزریق در Referer ‏(NG-103). `curl`، مرورگرها و خزنده‌های موتور جستجو هرگز
+
+| شناسه | قاعده | هدف بررسی | شدت/اطمینان |
+|---|---|---|---|
+| NG-101 | امضاهای اسکنر آسیب‌پذیری در User-Agent | HTTP_USER_AGENT | low/medium |
+| NG-102 | بایت تهی/CRLF در User-Agent | HTTP_USER_AGENT | low/medium |
+| NG-103 | امضاهای تزریق در Referer | HTTP_REFERER | low/low | `curl`، مرورگرها و خزنده‌های موتور جستجو هرگز
 مسدود نمی‌شوند؛ User-Agent و Referer قابل جعل‌اند و این ماژول فقط کاهش نویز است.
 
 ## برخوردهای شناخته‌شدهٔ مثبت کاذب

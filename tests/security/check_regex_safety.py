@@ -74,10 +74,12 @@ def check_rule(rule, budget_ms=50.0):
         issues.append(f"{rid}: trailing backslash in pattern")
     if "\\\\" in pat:
         issues.append(f"{rid}: bare escaped backslash '\\\\' (use '\\x5c' for Apache safety)")
-    # Fixed-width single-class lookbehinds (?<![A-Za-z0-9]) are fine in
-    # PCRE2/Python; anything more complex is a portability hazard.
+    # Fixed-width lookbehinds are fine in PCRE2/Python: a single class
+    # (?<![A-Za-z0-9]) or a literal string (?<!image/png). Anything with
+    # quantifiers/alternation inside is a portability hazard.
     for lb in re.findall(r"\(\?<[=!][^)]*\)", pat):
-        if not re.fullmatch(r"\(\?<[=!]\[[^\]]+\]\)", lb):
+        if not (re.fullmatch(r"\(\?<[=!]\[[^\]]+\]\)", lb)
+                or re.fullmatch(r"\(\?<[=!][A-Za-z0-9/._-]+\)", lb)):
             issues.append(f"{rid}: non-trivial lookbehind {lb!r} (verify PCRE/PCRE2 fixed-width rules)")
     if "(?P<" in pat:
         issues.append(f"{rid}: Python-only named group (?P<...>)")

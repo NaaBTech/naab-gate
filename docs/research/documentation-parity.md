@@ -2,20 +2,20 @@
 
 > **Historical snapshot — superseded.** Numbers and architecture in this document
 > predate the current tree (execution modes, Nginx exclusions/installer, NG-030).
-> See `docs/roadmap/DEVELOPMENT-STATUS.md` and `CHANGELOG.md` [Unreleased] for current state.
+> See `docs/roadmap/DEVELOPMENT-STATUS.md` and `CHANGELOG.md` [1.1.2] for current state.
 
 
 | Item | Detail |
 |---|---|
 | Date | 2026-12-20 (updated from 2026-12-18 rc.2 audit) |
-| Scope | `docs/en/*` (13 pages) vs `docs/fa/*` (14 pages), plus root README/CHANGELOG and research docs |
+| Scope | `docs/en/*` (17 pages) vs `docs/fa/*` (16 pages incl. README), plus root README/CHANGELOG and research docs (counts at 1.1.2) |
 | Method | Page-by-page inventory against the live file tree; stale-version/count sweep; relative-link check (0 broken) |
 
 ## Coverage matrix
 
 | Topic | English | Persian | Parity notes |
 |---|---|---|---|
-| Overview / project status | `README.md` | `docs/fa/README.md` | Consistent (published `1.0.0`, current tree `1.1.1`, Apache + Nginx editions, limitations pointer). |
+| Overview / project status | `README.md` | `docs/fa/README.md` | Consistent (published `1.0.0`, current tree `1.1.2`, Apache + Nginx editions, limitations pointer). |
 | Simple guide | `docs/en/simple-guide.md` | `docs/fa/simple-guide.md` | Full beginner walkthrough in both languages. |
 | Installation | `docs/en/installation.md` | `docs/fa/installation.md` | Full/faithful. Includes FollowSymLinks + BOM prerequisites and interactive installer note. |
 | Configuration & exclusions | `docs/en/configuration.md` | `docs/fa/configuration.md` | E-flag mechanism (not SetEnv) consistent in both. |
@@ -29,7 +29,7 @@
 | Updating & removal | `docs/en/updating-and-removal.md` | `docs/fa/updating-and-removal.md` | Faithful summary. |
 | Security limitations | `docs/en/limitations.md` | `docs/fa/limitations.md` | Full parity on load-bearing statements (body non-inspection, TRACE/CONNECT, SetEnv). |
 | Compatibility / platforms | `docs/en/installation.md` + `docs/en/nginx.md` + research | `docs/fa/compatibility.md` | Consistent (Apache 2.4 + Nginx supported/tested; LiteSpeed/OpenLiteSpeed unverified; Caddy/IIS unsupported). |
-| Advanced (server config) | `docs/en/advanced.md` | — (linked from fa/README as English detail) | **Gap accepted:** reference-only tier; Persian readers are pointed to the English page. No unsupported features described in Persian. |
+| Advanced (server config) + Release process | `docs/en/advanced.md`, `docs/en/release-process.md` | — (English only; named as such in fa/README) | **Gap accepted:** reference-only tier; Persian readers are pointed to the English page. No unsupported features described in Persian. |
 | Research (competitive, WP/WC, FP, LiteSpeed, parity) | `docs/research/*` | — | Research corpus is English-only by design (evidence record). |
 | Architecture (ADR) | `docs/architecture/*` | — | English-only (decision record). |
 

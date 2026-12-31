@@ -13,9 +13,11 @@ Checks:
   5. scripts/package_release.py PACKAGE_FILES contains every dist/ artifact and EN/FA guide.
   6. No unexpected Persian/Arabic-Indic digits in repository docs (English ASCII digits policy).
   7. When --tag is given: verifies tag matches v<registry_version>.
+  8. Org consistency: README brand header/footer, .editorconfig present,
+     .gitignore does not ignore tracked dist-release/eval-reports or all zips.
 
 Usage:
-  python scripts/validate_metadata.py [--tag v1.1.1]
+  python scripts/validate_metadata.py [--tag v1.1.2]
 """
 import argparse
 import json
@@ -40,9 +42,21 @@ SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
 NON_ASCII_DIGITS_RE = re.compile(r"[\u06f0-\u06f9\u0660-\u0669\u066b]")
 
 
+def _load_json(path):
+    def reject(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"{path}: duplicate JSON key {key!r}")
+            obj[key] = value
+        return obj
+    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"),
+                      object_pairs_hook=reject)
+
+
 def validate(tag=None):
     errors = []
-    reg = json.loads(REGISTRY.read_text(encoding="utf-8"))
+    reg = _load_json(REGISTRY)
     version = str(reg.get("registry_version", ""))
     if not SEMVER_RE.fullmatch(version):
         errors.append(f"invalid registry_version: {version!r}")
@@ -124,11 +138,12 @@ def validate(tag=None):
         if not (ROOT / rel).exists():
             errors.append(f"PACKAGE_FILES entry does not exist: {rel}")
     # dist-release manifest/sums, when present, must agree with the registry
-    # (the zip itself is gitignored and may legitimately be absent).
+    # (tracked release artifacts; the zip may be absent on a fresh clone
+    # only if it was never committed).
     manifest_path = ROOT / "dist-release" / "MANIFEST.json"
     if manifest_path.exists():
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = _load_json(manifest_path)
         except ValueError:
             manifest = {}
             errors.append("dist-release/MANIFEST.json is not valid JSON")
@@ -138,37 +153,91 @@ def validate(tag=None):
         if manifest.get("archive") != pkg_mod.archive_name():
             errors.append(
                 f"dist-release/MANIFEST.json archive {manifest.get('archive')!r} != {pkg_mod.archive_name()!r}")
-    # Documented installer CLI flags must exist (docs once shipped --conf /
-    # --bots, which argparse rejects verbatim).
-    known_flags = {
-        "install_nginx.py": {"--nginx-conf", "--server-conf", "--install-dir", "--with-bots",
-                             "--with-hardening", "--with-logging", "--log-path", "--binary",
-                             "--yes", "--reload", "--force", "--help"},
-        "install.py": {"--target", "--yes", "--help"},
+    # Documented CLI flags must exist (docs once shipped --conf /
+    # --bots, which argparse rejects verbatim). Flags are derived from
+    # each script's own add_argument calls so this list cannot drift.
+    known_flags = {}
+    for script_path in sorted((ROOT / "scripts").glob("*.py")):
+        src = script_path.read_text(encoding="utf-8")
+        flags = set(re.findall(r'add_argument\(\s*["\'](--[a-z][a-z-]*)["\']', src))
+        flags.add("--help")
+        known_flags[script_path.name] = flags
+    script_alt = "|".join(re.escape(name) for name in sorted(known_flags))
+    # Subcommands that are read-only must not be documented with
+    # apply-only flags (status/verify once implied --yes).
+    readonly = {
+        "install_nginx.py": {"discover", "status", "verify"},
+        "install.py": {"status"},
     }
-    for doc in sorted((ROOT / "docs").rglob("*.md")) + [ROOT / "README.md"]:
+    apply_flags = {"--yes", "--reload", "--force", "--install-dir",
+                   "--with-bots", "--with-hardening", "--with-logging"}
+    docs_to_scan = sorted((ROOT / "docs").rglob("*.md")) + [
+        ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "CHANGELOG.md"]
+    for doc in docs_to_scan:
+        if not doc.exists():
+            continue
         for line in doc.read_text(encoding="utf-8").splitlines():
-            # Attribute each --flag to the nearest preceding installer mention
-            # on the line ("install.py" must not match inside install_nginx.py).
             mentions = [(m.start(), m.group(1)) for m in
-                        re.finditer(r"(?<![\w])(install_nginx\.py|install\.py)", line)]
+                        re.finditer(rf"(?<![\w])({script_alt})", line)]
             if not mentions:
                 continue
             for fm in re.finditer(r"--[a-z][a-z-]*", line):
-                prior = [name for pos, name in mentions if pos < fm.start()]
+                prior = [(pos, name) for pos, name in mentions if pos < fm.start()]
                 if not prior:
                     continue
-                script = prior[-1]
+                pos, script = prior[-1]
+                if "`" in line[pos:fm.start()]:
+                    # Flag is in a later code span than the script mention
+                    # (e.g. "`package_release.py --verify`; exclusions
+                    # `--check`"): not attributable to that script.
+                    continue
                 if fm.group(0) not in known_flags[script]:
                     errors.append(
                         f"{doc.relative_to(ROOT).as_posix()}: documented flag {fm.group(0)} "
                         f"does not exist for {script}: {line.strip()[:100]!r}")
+                between = line[pos:fm.start()]
+                sub = re.search(r"\.py\s+(\w+)", between)
+                if sub and sub.group(1) in readonly.get(script, set()) \
+                        and fm.group(0) in apply_flags:
+                    errors.append(
+                        f"{doc.relative_to(ROOT).as_posix()}: {script} {sub.group(1)} "
+                        f"is read-only and does not accept {fm.group(0)}: "
+                        f"{line.strip()[:100]!r}")
 
     # 5. Enforce ASCII English digits across docs/.
     for md in sorted((ROOT / "docs").rglob("*.md")):
         txt = md.read_text(encoding="utf-8")
         if NON_ASCII_DIGITS_RE.search(txt):
             errors.append(f"{md.relative_to(ROOT).as_posix()}: contains Persian/Arabic-Indic digits")
+
+    # 6b. Org consistency (NaaBTech standard, 2026-12-28): the README
+    # brand header/footer and hygiene files must not drift back.
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for needle in (
+        'srcset="assets/brand/naab-gate-logo-dark.svg"',
+        'src="assets/brand/naab-gate-logo-light.svg" alt="NaaB Gate" width="520"',
+        "Part of [NaaB Tech](https://github.com/NaaBTech)",
+    ):
+        if needle not in readme:
+            errors.append(f"README.md org-consistency element missing: {needle!r}")
+    for rel in ("assets/brand/naab-gate-logo-light.svg",
+                "assets/brand/naab-gate-logo-dark.svg"):
+        if not (ROOT / rel).is_file():
+            errors.append(f"missing brand asset: {rel}")
+        if rel not in pkg_set:
+            errors.append(f"PACKAGE_FILES missing brand asset {rel}")
+    if not (ROOT / ".editorconfig").is_file():
+        errors.append("missing .editorconfig (org hygiene standard)")
+    gitignore_lines = {
+        ln.strip() for ln in (ROOT / ".gitignore").read_text(
+            encoding="utf-8").splitlines()
+        if ln.strip() and not ln.strip().startswith("#")
+    }
+    for banned in ("dist-release/", "dist-release", "eval-reports/",
+                   "eval-reports", "*.zip", "dist/", "dist"):
+        if banned in gitignore_lines:
+            errors.append(
+                f".gitignore ignores tracked artifacts via {banned!r}")
 
     # 6. Optional tag consistency check (release gating only).
     if tag is not None:
@@ -181,7 +250,7 @@ def validate(tag=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Validate NaaB Gate metadata consistency", allow_abbrev=False)
-    parser.add_argument("--tag", default=None, help="optional release tag to cross-check (e.g. v1.1.1)")
+    parser.add_argument("--tag", default=None, help="optional release tag to cross-check (e.g. v1.1.2)")
     args = parser.parse_args(argv)
 
     version, errors = validate(tag=args.tag)

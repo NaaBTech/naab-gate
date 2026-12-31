@@ -1,4 +1,9 @@
-# NaaB Gate
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/naab-gate-logo-dark.svg">
+    <img src="assets/brand/naab-gate-logo-light.svg" alt="NaaB Gate" width="520">
+  </picture>
+</p>
 
 **NaaB Gate – Lightweight Web Request Firewall** — an independent security product by **NaaB Tech**.
 
@@ -14,9 +19,9 @@ business websites, WordPress, PHP applications, shared hosting, and VPS/dedicate
 Apache integration **309/309**, Nginx integration **290/290**; release assets verified
 by download + SHA-256). See [CHANGELOG.md](CHANGELOG.md).
 
-**Current version in this tree: `1.1.1`** (2026-12-23; not yet tagged or published —
-latest published release remains `1.0.0` above; `1.1.0` was likewise never tagged or
-published and is superseded by this tree). It adds execution modes (`blocking`,
+**Current version in this tree: `1.1.2`** (2026-12-28; not yet tagged or published —
+latest published release remains `1.0.0` above; `1.1.0` and `1.1.1` were likewise never
+tagged or published and are superseded by this tree). It adds execution modes (`blocking`,
 `monitor`, `disabled`), structured JSON security logging configs, user-managed Nginx
 exclusions (`config/nginx/exclusions.json`), automated safe Nginx installer
 (`scripts/install_nginx.py`), independent attack/benign corpora, deterministic fuzzing,
@@ -27,7 +32,11 @@ It also adds rule NG-030 (shell command injection) and encoded-spelling matching
 for raw-target rules (both encoded letter cases, encoded punctuation, comment
 separators, exact encoded character classes). The Apache installer upgrades an
 existing core block in place. Registry, generated markers, and the release archive
-(`naab-gate-1.1.1-apache.zip`) all self-identify as `1.1.1`.
+(`naab-gate-1.1.2-apache.zip`, 75 members including the Nginx edition, registry,
+and build/exclusions tooling) all self-identify as `1.1.2`. The 2026-12-28 deep
+review widened bypass coverage, narrowed the NG-001 CRLF rule so ordinary multiline
+form values pass, split oversized Nginx maps, and hardened installers/package
+verification; see CHANGELOG [1.1.2].
 
 WordPress 7.2 / WooCommerce 11.4.1 staging validation is complete (see
 [docs/en/wordpress.md](docs/en/wordpress.md)) — distinct from the still-outstanding
@@ -61,7 +70,8 @@ Manual install, updating, and rollback: [docs/en/installation.md](docs/en/instal
 - **Does:** 30 core conservative, corpus-tested rules (+ 3 optional bots rules;
   29 core in published 1.0.0) against query-string SQLi/XSS/code-injection
   shapes, traversal (incl. double-encoded), sensitive-file access (`.env`, VCS metadata,
-  dumps, config), malformed/oversized requests, cookie CRLF/NUL, TRACK method —
+  dumps, config), malformed/oversized requests, cookie CRLF/NUL only (cookie/
+  referer/user-agent payloads are not inspected in core), TRACK method —
   each with a stable ID (`NG-001`…), severity/confidence metadata, per-rule exclusions, and
   an emergency off-switch.
 - **Does not:** inspect POST bodies/uploads/JSON (impossible in `.htaccess` mod_rewrite),
@@ -72,7 +82,8 @@ Manual install, updating, and rollback: [docs/en/installation.md](docs/en/instal
 
 Same-machine, real Apache 2.4.72, static fixture site, loopback (full methodology in
 [docs/en/performance.md](docs/en/performance.md)): **≈ +0.5–0.6 ms per legitimate request**
-(sequential mean 0.714 ms → 1.330 ms). On a typical PHP application that is a fraction of a
+(sequential mean 0.714 ms → 1.330 ms; measured on the pre-1.1.1 29-core-rule
+snapshot — the current `.htaccess` is larger and has not been re-benchmarked). On a typical PHP application that is a fraction of a
 percent; reproduced by `python tests/performance/bench.py`.
 
 ## Documentation
@@ -130,3 +141,7 @@ AGPL-3.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). NaaB Gate is an independ
 implementation informed by research into prior art (8G/nG family, BBQ, Deny All, htpw,
 ModSecurity/CRS, SamWaf) — see `docs/research/competitive-analysis.md` for provenance and
 licence decisions. No upstream ruleset, code, or documentation was incorporated.
+
+---
+
+Part of [NaaB Tech](https://github.com/NaaBTech).

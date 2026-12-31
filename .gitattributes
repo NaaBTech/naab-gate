@@ -17,3 +17,20 @@ NOTICE text eol=lf
 *.csv text eol=lf
 *.htaccess text eol=lf
 SHA256SUMS text eol=lf
+.editorconfig text eol=lf
+*.svg text eol=lf
+
+# Binary assets/archives must never be line-ending converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.zip binary
+*.gz binary

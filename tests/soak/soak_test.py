@@ -44,20 +44,41 @@ KNOWN_FN_IDS = frozenset()
 
 def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
              mode="blocking", seed=42, log_file=None):
-    if not 0.0 <= attack_ratio <= 1.0:
-        raise ValueError("attack_ratio must be within [0, 1]")
+    if not 0.0 < attack_ratio < 1.0:
+        raise ValueError(
+            "attack_ratio must be within (0, 1): 0 or 1 would leave one "
+            "traffic class untested and pass vacuously")
     if duration_s < 1 or concurrency < 1:
         raise ValueError("duration_s and concurrency must be >= 1")
+    if mode not in ("blocking", "monitor", "disabled"):
+        raise ValueError(f"unknown mode {mode!r}")
     parsed = urllib.parse.urlparse(base_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("base_url must be an http(s) URL with a hostname")
     if parsed.username or parsed.password:
         raise ValueError("base_url must not contain userinfo")
+    if parsed.query or parsed.fragment:
+        raise ValueError("base_url must not contain a query string or fragment")
     path_prefix = parsed.path.rstrip("/")
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
     use_tls = parsed.scheme == "https"
 
-    benign = json.loads(BENIGN.read_text(encoding="utf-8"))["cases"]
-    malicious = json.loads(MALICIOUS.read_text(encoding="utf-8"))["cases"]
+    def load_cases(path):
+        def reject(pairs):
+            obj = {}
+            for key, value in pairs:
+                if key in obj:
+                    raise ValueError(f"{path}: duplicate JSON key {key!r}")
+                obj[key] = value
+            return obj
+        cases = json.loads(path.read_text(encoding="utf-8"),
+                           object_pairs_hook=reject)["cases"]
+        if not cases:
+            raise ValueError(f"{path}: empty corpus would pass vacuously")
+        return cases
+    benign = load_cases(BENIGN)
+    malicious = load_cases(MALICIOUS)
     log_path = pathlib.Path(log_file) if log_file else None
     log_start = log_path.stat().st_size if (log_path and log_path.exists()) else 0
 
@@ -67,6 +88,7 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
     errors = 0
     benign_total = benign_blocked = 0
     mal_total = mal_blocked = 0
+    server_errors = 0
     unexpected_fp = []
     unexpected_fp_counts = collections.Counter()
     missed_attacks = []
@@ -79,7 +101,7 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
         return cls(host, port, timeout=10)
 
     def worker(worker_id):
-        nonlocal errors, benign_total, benign_blocked, mal_total, mal_blocked
+        nonlocal errors, benign_total, benign_blocked, mal_total, mal_blocked, server_errors
         rng = random.Random(seed + worker_id)
         conn = make_conn()
         try:
@@ -88,7 +110,7 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
                 case = rng.choice(malicious if is_attack else benign)
                 t0 = time.perf_counter()
                 try:
-                    conn.request(case["method"], path_prefix + _expand(case["path"]), headers=case.get("headers", {}))
+                    conn.request(case.get("method", "GET"), path_prefix + _expand(case["path"]), headers=case.get("headers", {}))
                     resp = conn.getresponse()
                     resp.read()
                     ms = (time.perf_counter() - t0) * 1000.0
@@ -96,7 +118,12 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
                     with lock:
                         latencies.append(ms)
                         statuses[str(code)] += 1
-                        if is_attack:
+                        if code >= 500:
+                            server_errors += 1
+                        # expected_detect is authoritative: a corpus case
+                        # documented as undetectable must not count as a
+                        # missed attack, and vice versa.
+                        if case.get("expected_detect", is_attack):
                             mal_total += 1
                             if code == 403:
                                 mal_blocked += 1
@@ -107,7 +134,7 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
                                     missed_attack_meta[cid] = {
                                         "id": cid,
                                         "category": case.get("category"),
-                                        "method": case["method"],
+                                        "method": case.get("method", "GET"),
                                         "path": case["path"],
                                         "status": code,
                                         "notes": case.get("notes", ""),
@@ -169,6 +196,7 @@ def run_soak(base_url, duration_s=30, concurrency=4, attack_ratio=0.1,
         "status_counts": dict(sorted(statuses.items())),
         "benign_total": benign_total,
         "benign_blocked": benign_blocked,
+        "server_errors": server_errors,
         "malicious_total": mal_total,
         "malicious_blocked": mal_blocked,
         "malicious_unblocked": mal_total - mal_blocked,
@@ -202,12 +230,16 @@ def main(argv=None):
     if args.duration_s < 1 or args.concurrency < 1:
         print("duration-s and concurrency must be >= 1", file=sys.stderr)
         return 2
-    if not 0.0 <= args.attack_ratio <= 1.0:
-        print("attack-ratio must be within [0, 1]", file=sys.stderr)
+    if not 0.0 < args.attack_ratio < 1.0:
+        print("attack-ratio must be within (0, 1)", file=sys.stderr)
         return 2
-    report = run_soak(
-        args.base_url, args.duration_s, args.concurrency,
-        args.attack_ratio, args.mode, args.seed, args.log_file)
+    try:
+        report = run_soak(
+            args.base_url, args.duration_s, args.concurrency,
+            args.attack_ratio, args.mode, args.seed, args.log_file)
+    except ValueError as exc:
+        print(f"invalid soak configuration: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(report, indent=2))
     if args.output:
         pathlib.Path(args.output).write_text(
@@ -221,6 +253,16 @@ def main(argv=None):
         failures.append(f"{report['errors']} request error(s)")
     if report["benign_blocked"] > 0:
         failures.append(f"{report['benign_blocked']} benign request(s) blocked (FP)")
+    if report["server_errors"] > 0:
+        failures.append(f"{report['server_errors']} 5xx response(s) (server/config error)")
+    if report["benign_total"] == 0 or report["malicious_total"] == 0:
+        failures.append(
+            f"one traffic class never ran (benign={report['benign_total']}, "
+            f"malicious={report['malicious_total']}); increase duration")
+    if args.mode in ("monitor", "disabled") and report["malicious_blocked"] > 0:
+        failures.append(
+            f"{report['malicious_blocked']} attack request(s) returned 403 in "
+            f"{args.mode} mode (must never block)")
     if args.mode == "blocking":
         missed = [b["id"] for b in report["missed_attack_breakdown"]
                   if b["id"] not in KNOWN_FN_IDS]

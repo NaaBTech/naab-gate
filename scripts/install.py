@@ -163,6 +163,10 @@ def _backup(target):
                 os.fsync(fh.fileno())
             shutil.copymode(target, backup)
         except OSError as exc:
+            try:
+                backup.unlink()  # never leave a partial/empty backup behind
+            except OSError:
+                pass
             raise InstallError(f"cannot create backup for {target}: {exc}") from exc
         return backup
     raise InstallError(f"cannot create backup for {target}: backup name collisions")
@@ -331,6 +335,18 @@ def _stranded_mode_warnings(text, core_span=None):
     return []
 
 
+def _hardlink_warning(target):
+    """Atomic replace breaks hardlinks: other names keep the old inode."""
+    try:
+        if pathlib.Path(target).stat().st_nlink > 1:
+            return (f"{target} has multiple hardlinks; the atomic replace "
+                    "updates only this name and the other name(s) keep the "
+                    "old content")
+    except OSError:
+        pass
+    return None
+
+
 def _assert_unchanged(target, text, eol):
     """Fail if the target changed since it was read (lost-update guard)."""
     current, current_eol, existed = _read(target)
@@ -379,6 +395,16 @@ def install(target, apply=False):
     text, eol, existed = _read(target)
     block = _find_block(text) if existed else None  # raises InstallError if malformed
     warnings = _warnings(text) + _stranded_mode_warnings(text, core_span=block)
+    if existed:
+        hw = _hardlink_warning(target)
+        if hw:
+            warnings.append(hw)
+    if block:
+        warnings.append(
+            "the existing core block is replaced wholesale: any manual "
+            "edits INSIDE the BEGIN/END markers are discarded (the "
+            "timestamped backup keeps them); keep customizations outside "
+            "the block or in mode/exclusion lines above it")
     core_block = _core_block_text()
     if block:
         # In-situ upgrade/refresh: replace the existing core block at its
@@ -416,6 +442,12 @@ def install(target, apply=False):
     if apply:
         if existed:
             _assert_unchanged(target, text, eol)
+        elif target.exists() or target.is_symlink():
+            # Created between the read and the write: overwriting it
+            # would destroy content nobody reviewed, with no backup.
+            raise InstallError(
+                f"{target} appeared on disk since it was checked; "
+                "refusing to overwrite it without a backup. Re-run.")
         backup = _backup(target) if existed else None
         _write(target, new_text, eol)
         plan_lines.append(f"  backup: {backup}" if backup else "  backup: none (new file)")
@@ -446,6 +478,9 @@ def remove(target, apply=False):
         f"{'APPLY' if apply else 'DRY RUN'}: remove NaaB Gate {block['version']} block from {target}",
         f"  {len(text.splitlines())} lines -> {len(new_text.splitlines())} lines; unrelated content preserved",
     ]
+    hw = _hardlink_warning(target)
+    if hw:
+        plan_lines.append(f"  WARNING (hardlink): {hw}")
     backup = None
     if apply:
         _assert_unchanged(target, text, eol)

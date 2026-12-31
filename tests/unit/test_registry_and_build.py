@@ -166,7 +166,12 @@ class NginxDistTests(unittest.TestCase):
     def test_core_rules_once_in_maps_and_server(self):
         for r in self.data["rules"]:
             if r["module"] == "core" and r["default_enabled"]:
-                self.assertEqual(self.maps.count(f'"{r["id"]}"'), 1, r["id"])
+                # Oversized patterns split into sub-maps plus one combiner
+                # map; the rule ID appears once per sub-map and once as
+                # the combiner result. The combiner target var is unique.
+                var = "$naab_" + r["id"].replace("-", "").lower()
+                self.assertEqual(self.maps.count(f" {var} {{"), 1, r["id"])
+                self.assertGreaterEqual(self.maps.count(f'"{r["id"]}"'), 1, r["id"])
                 self.assertEqual(self.server.count(f'set $naab_rule "{r["id"]}";'), 1, r["id"])
                 self.assertNotIn(f'"{r["id"]}"', self.bots_maps, r["id"])
 

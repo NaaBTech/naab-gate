@@ -42,8 +42,12 @@
     </IfModule>
 </FilesMatch>
 
-# --- 3. Deny database dumps, backups and PHP error logs ---
-<FilesMatch "(?i)\.(sql|bak|old|orig|save|swp|bz2|xz|zst)$|~$">
+# --- 3. Deny database dumps, backups, key material and logs ---
+# Mirrors core NG-019/NG-022 sensitive names at the filesystem layer.
+# FilesMatch sees the basename only: it cannot see dot-directories
+# (.git/, .aws/, ...) or Windows NTFS stream/trailing-dot spellings;
+# the core request rules cover those spellings.
+<FilesMatch "(?i)\.(sql|bak|old|orig|save|swp|bz2|xz|zst|ini|inc|cfg|conf|log|key|pem|p12|pfx)$|~$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -53,7 +57,7 @@
     </IfModule>
 </FilesMatch>
 
-<FilesMatch "(?i)^(error_log|php_errorlog|debug\.log)$">
+<FilesMatch "(?i)^(error_log|php_errorlog|debug\.log|web\.config|id_rsa|id_ed25519|id_ecdsa|\.npmrc|\.netrc|\.DS_Store|\.git-credentials)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

@@ -1,0 +1,846 @@
+{
+  "registry_version": "1.1.2",
+  "malicious_dataset_version": "1.1.0",
+  "benign_dataset_version": "1.1.0",
+  "malicious_cases": 80,
+  "benign_cases": 80,
+  "core_rules_evaluated": 30,
+  "tp": 80,
+  "tn": 80,
+  "fp": 0,
+  "fn": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "fpr": 0.0,
+  "fnr": 0.0,
+  "detection_coverage": 1.0,
+  "tp_examples": [
+    {
+      "id": "MAL-001",
+      "rule_ids": [
+        "NG-003"
+      ]
+    },
+    {
+      "id": "MAL-002",
+      "rule_ids": [
+        "NG-003"
+      ]
+    },
+    {
+      "id": "MAL-003",
+      "rule_ids": [
+        "NG-004"
+      ]
+    },
+    {
+      "id": "MAL-004",
+      "rule_ids": [
+        "NG-004"
+      ]
+    },
+    {
+      "id": "MAL-005",
+      "rule_ids": [
+        "NG-004"
+      ]
+    },
+    {
+      "id": "MAL-006",
+      "rule_ids": [
+        "NG-004"
+      ]
+    },
+    {
+      "id": "MAL-007",
+      "rule_ids": [
+        "NG-003",
+        "NG-005"
+      ]
+    },
+    {
+      "id": "MAL-008",
+      "rule_ids": [
+        "NG-005"
+      ]
+    },
+    {
+      "id": "MAL-009",
+      "rule_ids": [
+        "NG-006"
+      ]
+    },
+    {
+      "id": "MAL-010",
+      "rule_ids": [
+        "NG-006"
+      ]
+    },
+    {
+      "id": "MAL-011",
+      "rule_ids": [
+        "NG-027"
+      ]
+    },
+    {
+      "id": "MAL-012",
+      "rule_ids": [
+        "NG-003"
+      ]
+    },
+    {
+      "id": "MAL-013",
+      "rule_ids": [
+        "NG-007"
+      ]
+    },
+    {
+      "id": "MAL-014",
+      "rule_ids": [
+        "NG-007"
+      ]
+    },
+    {
+      "id": "MAL-015",
+      "rule_ids": [
+        "NG-008"
+      ]
+    },
+    {
+      "id": "MAL-016",
+      "rule_ids": [
+        "NG-009"
+      ]
+    },
+    {
+      "id": "MAL-017",
+      "rule_ids": [
+        "NG-027"
+      ]
+    },
+    {
+      "id": "MAL-018",
+      "rule_ids": [
+        "NG-027"
+      ]
+    },
+    {
+      "id": "MAL-019",
+      "rule_ids": [
+        "NG-002",
+        "NG-013",
+        "NG-016"
+      ]
+    },
+    {
+      "id": "MAL-020",
+      "rule_ids": [
+        "NG-002",
+        "NG-013",
+        "NG-016"
+      ]
+    },
+    {
+      "id": "MAL-021",
+      "rule_ids": [
+        "NG-002",
+        "NG-016"
+      ]
+    },
+    {
+      "id": "MAL-022",
+      "rule_ids": [
+        "NG-016"
+      ]
+    },
+    {
+      "id": "MAL-023",
+      "rule_ids": [
+        "NG-016",
+        "NG-022"
+      ]
+    },
+    {
+      "id": "MAL-024",
+      "rule_ids": [
+        "NG-029"
+      ]
+    },
+    {
+      "id": "MAL-025",
+      "rule_ids": [
+        "NG-014"
+      ]
+    },
+    {
+      "id": "MAL-026",
+      "rule_ids": [
+        "NG-014"
+      ]
+    },
+    {
+      "id": "MAL-027",
+      "rule_ids": [
+        "NG-012"
+      ]
+    },
+    {
+      "id": "MAL-028",
+      "rule_ids": [
+        "NG-012"
+      ]
+    },
+    {
+      "id": "MAL-029",
+      "rule_ids": [
+        "NG-013"
+      ]
+    },
+    {
+      "id": "MAL-030",
+      "rule_ids": [
+        "NG-013"
+      ]
+    },
+    {
+      "id": "MAL-031",
+      "rule_ids": [
+        "NG-018"
+      ]
+    },
+    {
+      "id": "MAL-032",
+      "rule_ids": [
+        "NG-018"
+      ]
+    },
+    {
+      "id": "MAL-033",
+      "rule_ids": [
+        "NG-018",
+        "NG-021"
+      ]
+    },
+    {
+      "id": "MAL-034",
+      "rule_ids": [
+        "NG-019"
+      ]
+    },
+    {
+      "id": "MAL-035",
+      "rule_ids": [
+        "NG-019"
+      ]
+    },
+    {
+      "id": "MAL-036",
+      "rule_ids": [
+        "NG-019"
+      ]
+    },
+    {
+      "id": "MAL-037",
+      "rule_ids": [
+        "NG-020"
+      ]
+    },
+    {
+      "id": "MAL-038",
+      "rule_ids": [
+        "NG-020"
+      ]
+    },
+    {
+      "id": "MAL-039",
+      "rule_ids": [
+        "NG-021"
+      ]
+    },
+    {
+      "id": "MAL-040",
+      "rule_ids": [
+        "NG-021"
+      ]
+    },
+    {
+      "id": "MAL-041",
+      "rule_ids": [
+        "NG-022"
+      ]
+    },
+    {
+      "id": "MAL-042",
+      "rule_ids": [
+        "NG-021",
+        "NG-022"
+      ]
+    },
+    {
+      "id": "MAL-043",
+      "rule_ids": [
+        "NG-022"
+      ]
+    },
+    {
+      "id": "MAL-044",
+      "rule_ids": [
+        "NG-023"
+      ]
+    },
+    {
+      "id": "MAL-045",
+      "rule_ids": [
+        "NG-023"
+      ]
+    },
+    {
+      "id": "MAL-046",
+      "rule_ids": [
+        "NG-028"
+      ]
+    },
+    {
+      "id": "MAL-047",
+      "rule_ids": [
+        "NG-028"
+      ]
+    },
+    {
+      "id": "MAL-048",
+      "rule_ids": [
+        "NG-010"
+      ]
+    },
+    {
+      "id": "MAL-049",
+      "rule_ids": [
+        "NG-010"
+      ]
+    },
+    {
+      "id": "MAL-050",
+      "rule_ids": [
+        "NG-011"
+      ]
+    },
+    {
+      "id": "MAL-051",
+      "rule_ids": [
+        "NG-011"
+      ]
+    },
+    {
+      "id": "MAL-052",
+      "rule_ids": [
+        "NG-001"
+      ]
+    },
+    {
+      "id": "MAL-053",
+      "rule_ids": [
+        "NG-001"
+      ]
+    },
+    {
+      "id": "MAL-054",
+      "rule_ids": [
+        "NG-017"
+      ]
+    },
+    {
+      "id": "MAL-055",
+      "rule_ids": [
+        "NG-017"
+      ]
+    },
+    {
+      "id": "MAL-056",
+      "rule_ids": [
+        "NG-025"
+      ]
+    },
+    {
+      "id": "MAL-057",
+      "rule_ids": [
+        "NG-026"
+      ]
+    },
+    {
+      "id": "MAL-058",
+      "rule_ids": [
+        "NG-013",
+        "NG-030"
+      ]
+    },
+    {
+      "id": "MAL-059",
+      "rule_ids": [
+        "NG-030"
+      ]
+    },
+    {
+      "id": "MAL-060",
+      "rule_ids": [
+        "NG-015"
+      ]
+    },
+    {
+      "id": "MAL-061",
+      "rule_ids": [
+        "NG-003"
+      ]
+    },
+    {
+      "id": "MAL-062",
+      "rule_ids": [
+        "NG-003"
+      ]
+    },
+    {
+      "id": "MAL-063",
+      "rule_ids": [
+        "NG-003"
+      ]
+    },
+    {
+      "id": "MAL-064",
+      "rule_ids": [
+        "NG-003"
+      ]
+    },
+    {
+      "id": "MAL-065",
+      "rule_ids": [
+        "NG-006"
+      ]
+    },
+    {
+      "id": "MAL-066",
+      "rule_ids": [
+        "NG-006"
+      ]
+    },
+    {
+      "id": "MAL-067",
+      "rule_ids": [
+        "NG-006"
+      ]
+    },
+    {
+      "id": "MAL-068",
+      "rule_ids": [
+        "NG-006"
+      ]
+    },
+    {
+      "id": "MAL-069",
+      "rule_ids": [
+        "NG-009"
+      ]
+    },
+    {
+      "id": "MAL-070",
+      "rule_ids": [
+        "NG-012",
+        "NG-030"
+      ]
+    },
+    {
+      "id": "MAL-071",
+      "rule_ids": [
+        "NG-012"
+      ]
+    },
+    {
+      "id": "MAL-072",
+      "rule_ids": [
+        "NG-030"
+      ]
+    },
+    {
+      "id": "MAL-073",
+      "rule_ids": [
+        "NG-030"
+      ]
+    },
+    {
+      "id": "MAL-074",
+      "rule_ids": [
+        "NG-030"
+      ]
+    },
+    {
+      "id": "MAL-075",
+      "rule_ids": [
+        "NG-008"
+      ]
+    },
+    {
+      "id": "MAL-076",
+      "rule_ids": [
+        "NG-008"
+      ]
+    },
+    {
+      "id": "MAL-077",
+      "rule_ids": [
+        "NG-018"
+      ]
+    },
+    {
+      "id": "MAL-078",
+      "rule_ids": [
+        "NG-018"
+      ]
+    },
+    {
+      "id": "MAL-079",
+      "rule_ids": [
+        "NG-021"
+      ]
+    },
+    {
+      "id": "MAL-080",
+      "rule_ids": [
+        "NG-016"
+      ]
+    }
+  ],
+  "fp_examples": [],
+  "fn_examples": [],
+  "rules": [
+    {
+      "id": "NG-001",
+      "name": "Null byte or CRLF header-injection sequence in query string",
+      "severity": "high",
+      "confidence": "high",
+      "category": "malformed-request",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 0.25,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-002",
+      "name": "Path traversal sequence in query string",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "path-traversal",
+      "tp": 3,
+      "fp": 0,
+      "avg_match_us": 2.53,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-003",
+      "name": "UNION SELECT in query string",
+      "severity": "high",
+      "confidence": "high",
+      "category": "sql-injection",
+      "tp": 8,
+      "fp": 0,
+      "avg_match_us": 4.56,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-004",
+      "name": "SQL time-based delay functions in query string",
+      "severity": "high",
+      "confidence": "high",
+      "category": "sql-injection",
+      "tp": 4,
+      "fp": 0,
+      "avg_match_us": 5.17,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-005",
+      "name": "SQL schema and file-exfiltration references in query string",
+      "severity": "high",
+      "confidence": "high",
+      "category": "sql-injection",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 6.53,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-006",
+      "name": "Boolean tautology injection in query string",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "sql-injection",
+      "tp": 6,
+      "fp": 0,
+      "avg_match_us": 19.49,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-007",
+      "name": "Script tag in query string",
+      "severity": "high",
+      "confidence": "high",
+      "category": "xss",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 0.44,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-008",
+      "name": "javascript: scheme in query string",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "xss",
+      "tp": 3,
+      "fp": 0,
+      "avg_match_us": 5.99,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-009",
+      "name": "HTML event-handler injection in query string",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "xss",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 0.48,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-010",
+      "name": "Superglobal access probe in query string",
+      "severity": "high",
+      "confidence": "high",
+      "category": "code-injection",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 3.15,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-011",
+      "name": "Server code-execution function call in query string",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "code-injection",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 4.29,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-012",
+      "name": "PHP filter / expect stream-wrapper probe in query string",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "file-inclusion",
+      "tp": 4,
+      "fp": 0,
+      "avg_match_us": 3.96,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-013",
+      "name": "Sensitive system files referenced in query string",
+      "severity": "high",
+      "confidence": "high",
+      "category": "file-disclosure",
+      "tp": 5,
+      "fp": 0,
+      "avg_match_us": 23.21,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-014",
+      "name": "Overlong UTF-8 / legacy %u encoding in query string",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "encoding-anomaly",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 0.27,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-015",
+      "name": "Oversized query string",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "malformed-request",
+      "tp": 1,
+      "fp": 0,
+      "avg_match_us": 0.19,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-016",
+      "name": "Traversal spelling in raw request line",
+      "severity": "high",
+      "confidence": "high",
+      "category": "path-traversal",
+      "tp": 6,
+      "fp": 0,
+      "avg_match_us": 3.38,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-017",
+      "name": "Encoded angle brackets in request path",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "malformed-request",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 0.57,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-018",
+      "name": "Environment file access in request URI",
+      "severity": "critical",
+      "confidence": "high",
+      "category": "sensitive-file",
+      "tp": 5,
+      "fp": 0,
+      "avg_match_us": 0.4,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-019",
+      "name": "Version-control and credential metadata access in request URI",
+      "severity": "high",
+      "confidence": "high",
+      "category": "sensitive-file",
+      "tp": 3,
+      "fp": 0,
+      "avg_match_us": 0.58,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-020",
+      "name": "Apache configuration file access in request URI",
+      "severity": "high",
+      "confidence": "high",
+      "category": "sensitive-file",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 0.29,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-021",
+      "name": "Database dump and backup file access in request URI",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "sensitive-file",
+      "tp": 5,
+      "fp": 0,
+      "avg_match_us": 0.82,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-022",
+      "name": "Server configuration file access in request URI",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "sensitive-file",
+      "tp": 4,
+      "fp": 0,
+      "avg_match_us": 1.38,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-023",
+      "name": "phpinfo probe in request URI",
+      "severity": "medium",
+      "confidence": "high",
+      "category": "information-disclosure",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 0.28,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-024",
+      "name": "Oversized request URI",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "malformed-request",
+      "tp": 0,
+      "fp": 0,
+      "avg_match_us": 0.16,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-025",
+      "name": "Null byte or CRLF sequence in cookie header",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "header-inspection",
+      "tp": 1,
+      "fp": 0,
+      "avg_match_us": 0.17,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-026",
+      "name": "TRACK request method",
+      "severity": "medium",
+      "confidence": "high",
+      "category": "method-restriction",
+      "tp": 1,
+      "fp": 0,
+      "avg_match_us": 0.16,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-027",
+      "name": "Injection signatures in request URI path",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "injection-signature",
+      "tp": 3,
+      "fp": 0,
+      "avg_match_us": 2.89,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-028",
+      "name": "System binary or passwd path in request URI",
+      "severity": "high",
+      "confidence": "high",
+      "category": "sensitive-file",
+      "tp": 2,
+      "fp": 0,
+      "avg_match_us": 0.53,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-029",
+      "name": "Raw backslash in request path",
+      "severity": "medium",
+      "confidence": "medium",
+      "category": "malformed-request",
+      "tp": 1,
+      "fp": 0,
+      "avg_match_us": 0.64,
+      "fp_ids": []
+    },
+    {
+      "id": "NG-030",
+      "name": "Shell command injection sequence in query string",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "command-injection",
+      "tp": 6,
+      "fp": 0,
+      "avg_match_us": 5.67,
+      "fp_ids": []
+    }
+  ],
+  "unknown_fn_ids": [],
+  "methodology_note": "Per-rule TP/FP are non-exclusive attributions (one case can credit several rules) and do not sum to the aggregate. Independent Python re evaluation over finite synthetic corpora. Server-specific normalization (Apache/Nginx) is tested separately in tests/integration/. Do not generalize these numbers to unseen production traffic."
+}

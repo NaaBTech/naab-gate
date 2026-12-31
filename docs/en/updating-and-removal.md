@@ -5,8 +5,11 @@
 With the installer (preserves everything outside the block, backs up first):
 
 ```bash
-python scripts/install.py remove  --target /path/to/.htaccess --yes
-python scripts/install.py install --target /path/to/.htaccess --yes
+# In-place upgrade: install replaces the existing core block at its current
+# position (mode/exclusion lines above it stay above it; manual edits INSIDE
+# the markers are replaced wholesale — the backup keeps them).
+python scripts/install.py install --target /path/to/.htaccess          # dry-run plan
+python scripts/install.py install --target /path/to/.htaccess --yes    # apply
 ```
 
 Manually: replace the text between `# BEGIN NAAB GATE … [CORE]` and `# END NAAB GATE`

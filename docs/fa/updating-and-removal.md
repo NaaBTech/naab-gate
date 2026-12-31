@@ -5,7 +5,10 @@
 با نصاب (بیرون بلوک دست‌نخورده می‌ماند و اول پشتیبان گرفته می‌شود):
 
 ```bash
-python scripts/install.py remove  --target /path/to/.htaccess --yes
+# به‌روزرسانی درجا: install بلوک هستهٔ موجود را در همان موقعیت جایگزین می‌کند
+# (خطوط حالت/استثنای بالای آن سر جایشان می‌مانند؛ ویرایش دستی داخل نشان‌گرها
+# به‌طور کامل جایگزین می‌شود و پشتیبان آن را نگه می‌دارد).
+python scripts/install.py install --target /path/to/.htaccess
 python scripts/install.py install --target /path/to/.htaccess --yes
 ```
 

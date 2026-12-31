@@ -26,13 +26,13 @@ Run `.github/workflows/release-validate.yml` (`workflow_dispatch`, optionally pa
 8. `python scripts/validate_metadata.py --tag vX.Y.Z`
 9. Real Apache integration (`tests/integration/run_apache_tests.py`)
 10. Real Nginx integration (`tests/integration/run_nginx_tests.py`)
-11. Reproducible build & verification (`python scripts/package_release.py --verify`) + `sha256sum -c SHA256SUMS`
+11. Reproducible build & verification (`python scripts/package_release.py --build-and-verify` to rebuild `dist-release/`, or `--verify` to verify the tracked artifacts) + `sha256sum -c SHA256SUMS`
 
 ## 4. Reproducible artifacts & integrity
 
 `scripts/package_release.py` produces:
 
-- `naab-gate-<version>-apache.zip` — byte-reproducible across OSes (fixed timestamps, LF line endings, Unix creator system, symlink refusal).
+- `naab-gate-<version>-apache.zip` — byte-reproducible across OSes (fixed timestamps, LF line endings, Unix creator system, symlink refusal). Despite the `-apache` name it contains both editions plus registry/build tooling (75 members at 1.1.2); renaming the archive is an owner decision.
 - `SHA256SUMS` — LF-clean SHA-256 checksum for verification via `sha256sum -c SHA256SUMS`.
 - `MANIFEST.json` — version, source Git commit SHA, builder Python/platform, archive size & checksum, and zero-runtime-dependency SBOM-lite summary.
 
@@ -44,4 +44,4 @@ Run `.github/workflows/release-validate.yml` (`workflow_dispatch`, optionally pa
 2. Fix on a private/isolated branch with a narrow change and regression test (unit + real Apache/Nginx).
 3. Bump **PATCH** version (e.g. `1.0.x`), update `CHANGELOG.md` under `Security`, document upgrade and rollback steps (`scripts/install.py` / `scripts/install_nginx.py` backups).
 4. Verify all CI + release-validation checks on the exact commit before tagging and publishing.
-5. Never move an existing published release tag once users have consumed it.
+5. Never move an existing published release tag once users have consumed it. (Historical exception: the v1.0.0 tag was re-pointed during its initial release alignment before broad consumption, as recorded in CHANGELOG; that is not a precedent.)

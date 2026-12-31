@@ -2,7 +2,7 @@
 
 NaaB Gate supports three consistent execution modes on both **Apache 2.4** and **Nginx**.
 
-| Mode | Inspection | Blocks requests? | Decision value | Typical use |
+| Mode | Enforcement | Blocks requests? | Decision value | Typical use |
 |---|---|---|---|---|
 | `blocking` (default) | Enabled | Yes (`HTTP 403`) | `blocked` | Production enforcement (backward-compatible default) |
 | `monitor` | Enabled | No (request proceeds) | `would_block` | False-positive discovery before enabling enforcement |

@@ -167,7 +167,10 @@ class InstallerFinalRoundTests(unittest.TestCase):
                 "# WordPress\n", encoding="utf-8")
             plan = ap_inst.install(target, apply=False)
             self.assertIn("1.0.0 -> " + REG["registry_version"], plan)
-            self.assertNotIn("WARNING", plan)
+            # Wholesale-replacement warning is intentional (manual edits
+            # inside the markers are discarded); no conflict/stranded warning.
+            self.assertIn("replaced wholesale", plan)
+            self.assertNotIn("BELOW the core block", plan)
             ap_inst.install(target, apply=True)
             text = target.read_text(encoding="utf-8")
             self.assertLess(text.index("NAAB_GATE_MODE:monitor"),

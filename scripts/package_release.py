@@ -52,7 +52,23 @@ PACKAGE_FILES = [
     "scripts/install.py",
     "scripts/install_nginx.py",
     "scripts/nginx_exclusions.py",
+    # The Nginx installer and exclusions compiler read the registry
+    # version/rules from rules/registry/rules.json, and the documented
+    # exclusions workflow re-runs scripts/build.py: without these (and
+    # the companion rule sources build.py copies into dist/) the
+    # archive's own documented commands fail on first use.
+    "scripts/build.py",
+    "rules/registry/rules.json",
+    "rules/apache/hardening.htaccess",
+    "rules/apache/logging.conf",
+    "rules/nginx/hardening.conf",
+    "rules/nginx/logging.conf",
+    "rules/profiles/wordpress.htaccess",
     "README.md",
+    # Brand logos referenced by the README header; without them the
+    # archive README renders with broken images.
+    "assets/brand/naab-gate-logo-light.svg",
+    "assets/brand/naab-gate-logo-dark.svg",
     "CHANGELOG.md",
     "LICENSE",
     "NOTICE",
@@ -106,8 +122,18 @@ PACKAGE_FILES = [
 ]
 
 
+def _reject_duplicate_keys(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
 def version():
-    data = json.loads((ROOT / "rules" / "registry" / "rules.json").read_text(encoding="utf-8"))
+    data = json.loads((ROOT / "rules" / "registry" / "rules.json").read_text(encoding="utf-8"),
+                      object_pairs_hook=_reject_duplicate_keys)
     return data["registry_version"]
 
 
@@ -156,17 +182,34 @@ def build(output_dir):
         raise SystemExit(f"package sources must not be symlinks (refusing to archive through them): {symlinked}")
     zip_path = output_dir / archive_name()
     file_hashes = {}
-    tmp_zip = output_dir / (archive_name() + ".tmp")
-    with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        for rel in PACKAGE_FILES:
-            info = zipfile.ZipInfo(f"{prefix}/{rel}", date_time=(1980, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.create_system = 3
-            info.external_attr = 0o644 << 16
-            payload = (ROOT / rel).read_bytes().replace(b"\r\n", b"\n")
-            file_hashes[rel] = hashlib.sha256(payload).hexdigest()
-            zf.writestr(info, payload)
-    os.replace(tmp_zip, zip_path)  # atomic: never leave a half-written archive
+    # mkstemp (O_EXCL, unpredictable name): a pre-planted symlink at a
+    # fixed "<archive>.tmp" path must not redirect the build.
+    fd, tmp_name = tempfile.mkstemp(prefix=".naabgate-pkg-", suffix=".tmp",
+                                    dir=str(output_dir))
+    tmp_zip = pathlib.Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            with zipfile.ZipFile(fh, "w", compression=zipfile.ZIP_DEFLATED,
+                                 compresslevel=9) as zf:
+                for rel in PACKAGE_FILES:
+                    info = zipfile.ZipInfo(f"{prefix}/{rel}",
+                                           date_time=(1980, 1, 1, 0, 0, 0))
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    info.create_system = 3
+                    info.external_attr = 0o100644 << 16
+                    payload = (ROOT / rel).read_bytes().replace(b"\r\n", b"\n")
+                    file_hashes[rel] = hashlib.sha256(payload).hexdigest()
+                    zf.writestr(info, payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_zip, 0o644)
+        os.replace(tmp_zip, zip_path)  # atomic: never leave a half-written archive
+    except BaseException:
+        try:
+            tmp_zip.unlink()
+        except OSError:
+            pass
+        raise
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     sums_path = output_dir / "SHA256SUMS"
     sums_path.write_text(f"{digest}  {archive_name()}\n", encoding="utf-8", newline="\n")
@@ -212,9 +255,23 @@ def verify(zip_path):
             raise PackageError(f"archive is not a readable zip: {exc}") from exc
         with zf_ctx as zf:
             members = zf.namelist()
-            for name in members:
+            for info in zf.infolist():
+                name = info.filename
                 if name.startswith(("/", "\\")) or ".." in pathlib.PurePosixPath(name).parts:
                     raise PackageError(f"unsafe archive member path: {name!r}")
+                # A member stored as a symlink (or device/fifo) extracts
+                # as one under unzip even though Python extractall masks
+                # it as a regular file: reject anything that is not a
+                # plain 0644 regular file with the fixed timestamp.
+                mode = info.external_attr >> 16
+                if mode not in (0o100644, 0o644):
+                    raise PackageError(
+                        f"archive member {name!r} has non-regular mode {mode:o} "
+                        "(symlink/device members are refused)")
+                if info.create_system != 3 or info.date_time != (1980, 1, 1, 0, 0, 0):
+                    raise PackageError(
+                        f"archive member {name!r} lacks the reproducible "
+                        "creator/timestamp metadata")
             if set(members) != _expected_members() or len(members) != len(set(members)):
                 extra = sorted(set(members) - _expected_members())
                 missing = sorted(_expected_members() - set(members))
@@ -247,15 +304,47 @@ def verify(zip_path):
         run(installer, "remove", "--target", str(target), "--yes")
         if target.read_bytes() != original:
             raise PackageError("installer round-trip not byte-exact")
-        # Nginx installer smoke: status against a sample conf (read-only).
+        # Nginx installer smoke: a real install+remove round-trip from
+        # the extracted archive (status alone never reads the registry
+        # and masked a missing-registry archive), plus the exclusions
+        # compiler and build check the docs tell archive users to run.
         sample_conf = work / "nginx.conf"
-        sample_conf.write_text(
-            "events {}\nhttp { server { listen 80; server_name example.com; } }\n",
-            encoding="utf-8")
+        # Use writable temp paths and an unprivileged loopback port so real
+        # `nginx -t` on Linux validates the generated config as non-root.
+        import socket as _socket
+        with _socket.socket() as _s:
+            _s.bind(("127.0.0.1", 0))
+            _port = _s.getsockname()[1]
+        sample_text = (
+            f'pid "{(work / "nginx.pid").as_posix()}";\n'
+            f'error_log "{(work / "error.log").as_posix()}";\n'
+            "events {}\n"
+            "http {\n"
+            f'    access_log "{(work / "access.log").as_posix()}";\n'
+            "    server {\n"
+            f"        listen 127.0.0.1:{_port};\n"
+            "        server_name example.com;\n"
+            "    }\n"
+            "}\n"
+        )
+        sample_conf.write_text(sample_text, encoding="utf-8")
         out = run(root / "scripts" / "install_nginx.py", "status",
                   "--nginx-conf", str(sample_conf))
         if '"http_installed": false' not in out:
             raise PackageError(f"nginx installer status unexpected: {out}")
+        run(root / "scripts" / "install_nginx.py", "install",
+            "--nginx-conf", str(sample_conf),
+            "--install-dir", str(work / "naab-gate"), "--yes")
+        out = run(root / "scripts" / "install_nginx.py", "status",
+                  "--nginx-conf", str(sample_conf))
+        if '"http_installed": true' not in out:
+            raise PackageError(f"nginx installer status after install unexpected: {out}")
+        run(root / "scripts" / "install_nginx.py", "remove",
+            "--nginx-conf", str(sample_conf), "--yes")
+        if sample_conf.read_text(encoding="utf-8") != sample_text:
+            raise PackageError("nginx installer round-trip not byte-exact")
+        run(root / "scripts" / "nginx_exclusions.py", "--check")
+        run(root / "scripts" / "build.py", "--check")
     print("package verify: member set + extraction + Apache/Nginx installer smoke PASS")
 
 
@@ -284,7 +373,8 @@ def verify_existing(output_dir):
             f"unexpected file(s) in {output_dir}: {extra_files} "
             "(release dir must contain only the archive, MANIFEST.json, SHA256SUMS)")
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"),
+                              object_pairs_hook=_reject_duplicate_keys)
     except (ValueError, UnicodeDecodeError, OSError) as exc:
         raise PackageError(f"MANIFEST.json is not valid JSON: {exc}") from exc
     if not isinstance(manifest, dict):
@@ -302,6 +392,22 @@ def verify_existing(output_dir):
     for label, got, want in checks:
         if got != want:
             raise PackageError(f"{label} mismatch: {got!r} != {want!r}")
+    # Provenance fields: shape-check them so a forged manifest cannot
+    # claim a different product/commit/dependency set under a valid hash.
+    import re as _re
+    if manifest.get("product") != "NaaB Gate":
+        raise PackageError(f"manifest product mismatch: {manifest.get('product')!r}")
+    commit = manifest.get("source_commit")
+    if commit not in ("unknown", "unknown (dirty tree)") and not (
+            isinstance(commit, str) and _re.fullmatch(r"[0-9a-f]{40}", commit)):
+        raise PackageError(f"manifest source_commit malformed: {commit!r}")
+    if manifest.get("runtime_dependencies") != []:
+        raise PackageError(
+            f"manifest runtime_dependencies must be []: "
+            f"{manifest.get('runtime_dependencies')!r}")
+    for field in ("builder_python", "builder_platform", "sbom_note"):
+        if not isinstance(manifest.get(field), str) or not manifest[field]:
+            raise PackageError(f"manifest {field} must be a non-empty string")
     try:
         sums = sums_path.read_text(encoding="utf-8").strip()
     except (UnicodeDecodeError, OSError) as exc:
