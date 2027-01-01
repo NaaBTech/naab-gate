@@ -518,7 +518,7 @@
       "category": "malformed-request",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 0.25,
+      "avg_match_us": 0.38,
       "fp_ids": []
     },
     {
@@ -529,7 +529,7 @@
       "category": "path-traversal",
       "tp": 3,
       "fp": 0,
-      "avg_match_us": 2.53,
+      "avg_match_us": 3.84,
       "fp_ids": []
     },
     {
@@ -540,7 +540,7 @@
       "category": "sql-injection",
       "tp": 8,
       "fp": 0,
-      "avg_match_us": 4.56,
+      "avg_match_us": 6.57,
       "fp_ids": []
     },
     {
@@ -551,7 +551,7 @@
       "category": "sql-injection",
       "tp": 4,
       "fp": 0,
-      "avg_match_us": 5.17,
+      "avg_match_us": 7.59,
       "fp_ids": []
     },
     {
@@ -562,7 +562,7 @@
       "category": "sql-injection",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 6.53,
+      "avg_match_us": 9.7,
       "fp_ids": []
     },
     {
@@ -573,7 +573,7 @@
       "category": "sql-injection",
       "tp": 6,
       "fp": 0,
-      "avg_match_us": 19.49,
+      "avg_match_us": 28.14,
       "fp_ids": []
     },
     {
@@ -584,7 +584,7 @@
       "category": "xss",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 0.44,
+      "avg_match_us": 0.88,
       "fp_ids": []
     },
     {
@@ -595,7 +595,7 @@
       "category": "xss",
       "tp": 3,
       "fp": 0,
-      "avg_match_us": 5.99,
+      "avg_match_us": 8.41,
       "fp_ids": []
     },
     {
@@ -606,7 +606,7 @@
       "category": "xss",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 0.48,
+      "avg_match_us": 0.95,
       "fp_ids": []
     },
     {
@@ -617,7 +617,7 @@
       "category": "code-injection",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 3.15,
+      "avg_match_us": 4.34,
       "fp_ids": []
     },
     {
@@ -628,7 +628,7 @@
       "category": "code-injection",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 4.29,
+      "avg_match_us": 6.15,
       "fp_ids": []
     },
     {
@@ -639,7 +639,7 @@
       "category": "file-inclusion",
       "tp": 4,
       "fp": 0,
-      "avg_match_us": 3.96,
+      "avg_match_us": 4.75,
       "fp_ids": []
     },
     {
@@ -650,7 +650,7 @@
       "category": "file-disclosure",
       "tp": 5,
       "fp": 0,
-      "avg_match_us": 23.21,
+      "avg_match_us": 32.63,
       "fp_ids": []
     },
     {
@@ -661,7 +661,7 @@
       "category": "encoding-anomaly",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 0.27,
+      "avg_match_us": 0.45,
       "fp_ids": []
     },
     {
@@ -672,7 +672,7 @@
       "category": "malformed-request",
       "tp": 1,
       "fp": 0,
-      "avg_match_us": 0.19,
+      "avg_match_us": 0.25,
       "fp_ids": []
     },
     {
@@ -683,7 +683,7 @@
       "category": "path-traversal",
       "tp": 6,
       "fp": 0,
-      "avg_match_us": 3.38,
+      "avg_match_us": 4.97,
       "fp_ids": []
     },
     {
@@ -694,7 +694,7 @@
       "category": "malformed-request",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 0.57,
+      "avg_match_us": 0.77,
       "fp_ids": []
     },
     {
@@ -705,7 +705,7 @@
       "category": "sensitive-file",
       "tp": 5,
       "fp": 0,
-      "avg_match_us": 0.4,
+      "avg_match_us": 0.62,
       "fp_ids": []
     },
     {
@@ -716,7 +716,7 @@
       "category": "sensitive-file",
       "tp": 3,
       "fp": 0,
-      "avg_match_us": 0.58,
+      "avg_match_us": 0.82,
       "fp_ids": []
     },
     {
@@ -727,7 +727,7 @@
       "category": "sensitive-file",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 0.29,
+      "avg_match_us": 0.43,
       "fp_ids": []
     },
     {
@@ -738,7 +738,7 @@
       "category": "sensitive-file",
       "tp": 5,
       "fp": 0,
-      "avg_match_us": 0.82,
+      "avg_match_us": 1.17,
       "fp_ids": []
     },
     {
@@ -749,7 +749,7 @@
       "category": "sensitive-file",
       "tp": 4,
       "fp": 0,
-      "avg_match_us": 1.38,
+      "avg_match_us": 1.86,
       "fp_ids": []
     },
     {
@@ -760,7 +760,7 @@
       "category": "information-disclosure",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 0.28,
+      "avg_match_us": 0.41,
       "fp_ids": []
     },
     {
@@ -771,7 +771,7 @@
       "category": "malformed-request",
       "tp": 0,
       "fp": 0,
-      "avg_match_us": 0.16,
+      "avg_match_us": 0.24,
       "fp_ids": []
     },
     {
@@ -782,7 +782,7 @@
       "category": "header-inspection",
       "tp": 1,
       "fp": 0,
-      "avg_match_us": 0.17,
+      "avg_match_us": 0.21,
       "fp_ids": []
     },
     {
@@ -793,7 +793,7 @@
       "category": "method-restriction",
       "tp": 1,
       "fp": 0,
-      "avg_match_us": 0.16,
+      "avg_match_us": 0.2,
       "fp_ids": []
     },
     {
@@ -804,7 +804,7 @@
       "category": "injection-signature",
       "tp": 3,
       "fp": 0,
-      "avg_match_us": 2.89,
+      "avg_match_us": 3.88,
       "fp_ids": []
     },
     {
@@ -815,7 +815,7 @@
       "category": "sensitive-file",
       "tp": 2,
       "fp": 0,
-      "avg_match_us": 0.53,
+      "avg_match_us": 0.74,
       "fp_ids": []
     },
     {
@@ -826,7 +826,7 @@
       "category": "malformed-request",
       "tp": 1,
       "fp": 0,
-      "avg_match_us": 0.64,
+      "avg_match_us": 0.9,
       "fp_ids": []
     },
     {
@@ -837,10 +837,22 @@
       "category": "command-injection",
       "tp": 6,
       "fp": 0,
-      "avg_match_us": 5.67,
+      "avg_match_us": 7.29,
       "fp_ids": []
     }
   ],
+  "optional_cookie": {
+    "rules_evaluated": 3,
+    "tp": 12,
+    "tn": 12,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "fpr": 0.0,
+    "fp_ids": [],
+    "fn_ids": []
+  },
   "unknown_fn_ids": [],
   "methodology_note": "Per-rule TP/FP are non-exclusive attributions (one case can credit several rules) and do not sum to the aggregate. Independent Python re evaluation over finite synthetic corpora. Server-specific normalization (Apache/Nginx) is tested separately in tests/integration/. Do not generalize these numbers to unseen production traffic."
 }

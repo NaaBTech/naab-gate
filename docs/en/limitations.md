@@ -19,11 +19,12 @@ authoritative list of what it does **not** do. Product claims elsewhere must not
   Novel encodings, case tricks beyond `[NC]`, or application-level re-decoding can evade a
   given pattern. Coverage is specific-pattern based, not semantic.
 - **Cookie/referer/user-agent payloads.** Core inspects the cookie header only
-  for NUL/CRLF (NG-025); SQLi/XSS payloads carried in `Cookie`, `Referer`, or
-  `User-Agent` values are not inspected by core rules (the optional bots
-  module adds UA/referer signature checks NG-101–NG-103). Adding core
-  cookie-payload inspection is an owner decision, not silently enabled,
-  because session/token cookies are high-entropy and false-positive-prone.
+  for NUL/CRLF (NG-025). A separate **opt-in, limited** cookie module
+  (NG-104–NG-106, off by default) adds narrow script/event-handler, SQLi and
+  traversal/stream-wrapper signatures for `Cookie`; it is not core and must be
+  staging/monitor tested first because session/token and preference cookies
+  are false-positive-prone. Referer/User-Agent payloads remain optional bots
+  scope (NG-101–NG-103).
 - **Bounded signature windows.** NG-009/NG-027 handler matching is bounded to
   a 192-char window, SQL comment separators to 1000/200 chars, and NG-006
   quoted operands to 64 chars (PCRE2 compiled-size and ReDoS limits).

@@ -1,7 +1,7 @@
 {
   "product": "NaaB Gate",
   "registry_version": "1.1.2",
-  "last_reviewed": "2026-12-23",
+  "last_reviewed": "2027-01-01",
   "notes": [
     "Canonical rule definitions for NaaB Gate. dist/apache files are generated from this registry by scripts/build.py; do not edit generated rule blocks by hand.",
     "Patterns are Apache PCRE (mod_rewrite RewriteCond). Patterns contain no literal space characters and no '#' characters; word separators are expressed with \\s, \\+, %20, %09 etc.",
@@ -1332,6 +1332,108 @@
         "https://example.com/blog/reunion%20select"
       ],
       "last_reviewed": "2026-12-28"
+    },
+    {
+      "id": "NG-104",
+      "name": "Script or event-handler payload in cookie header (OPTIONAL)",
+      "category": "optional-cookie",
+      "module": "cookie",
+      "target": "HTTP_COOKIE",
+      "pattern": "(?:<|%3c)(?:\\s|\\+|%20)*script(?=[\\s>/%+])|(?:<|%3c)[^>;]{0,192}?(?:\\s|\\+|%20|%09)on[a-z]{2,24}(?:\\s|\\+|%20|%09)*(?:=|%3d)",
+      "severity": "medium",
+      "confidence": "medium",
+      "default_enabled": false,
+      "description": "OPTIONAL limited cookie module: a script tag or an HTML event-handler assignment inside the Cookie header. Ships only in the optional cookie file; core never includes it.",
+      "rationale": "Some applications reflect or store cookie values unsafely. The signature is deliberately narrow (script tag or tag-plus-handler) so ordinary session, JWT and preference cookies are untouched.",
+      "compatibility_notes": "Enable only after monitor-mode/staging review. Apps that intentionally store HTML snippets in cookies will collide; scope-exclude NG-104 or do not enable the module.",
+      "false_positive_scenarios": [
+        "Apps storing HTML snippets or editor state in cookies",
+        "Security training/demo cookies containing literal payload text"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG104",
+      "references": [
+        "https://owasp.org/www-community/attacks/xss/"
+      ],
+      "positive_examples": [
+        "prefs=%3Cscript%3Ealert(1)%3C/script%3E",
+        "theme=<svg onload=alert(1)>",
+        "x=%3Cimg%20src=x%20onerror%3Dalert(1)%3E"
+      ],
+      "negative_examples": [
+        "session=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+        "prefs=theme%3Ddark%3Blang%3Dfa",
+        "switch=on; level=3",
+        "note=online%20class"
+      ],
+      "last_reviewed": "2027-01-01"
+    },
+    {
+      "id": "NG-105",
+      "name": "SQL injection payload in cookie header (OPTIONAL)",
+      "category": "optional-cookie",
+      "module": "cookie",
+      "target": "HTTP_COOKIE",
+      "pattern": "(?:^|[=;'\\x22\\s+]|%20|%27|%22)(?:union(?:\\s|\\+|%20|%09)+(?:all(?:\\s|\\+|%20|%09)+)?select|(?:or|and)(?:\\s|\\+|%20|%09)+(?:1(?:\\s|\\+|%20|%09)*=(?:\\s|\\+|%20|%09)*1|'[^';]{0,32}'(?:\\s|\\+|%20)*=(?:\\s|\\+|%20)*'[^';]{0,32}'|'[^';]{0,32}'(?:\\s|\\+|%20)*=))(?![A-Za-z0-9_])",
+      "severity": "medium",
+      "confidence": "medium",
+      "default_enabled": false,
+      "description": "OPTIONAL limited cookie module: UNION SELECT or a boolean tautology inside the Cookie header. Ships only in the optional cookie file; core never includes it.",
+      "rationale": "Cookie values are sometimes concatenated into SQL by legacy applications. Only high-confidence SQL shapes are matched; generic quotes, equals signs and high-entropy tokens are not.",
+      "compatibility_notes": "Enable only after monitor-mode/staging review. Search/history cookies containing literal SQL text can collide; scope-exclude NG-105 or do not enable the module.",
+      "false_positive_scenarios": [
+        "Cookies storing search history with literal SQL phrases",
+        "Developer tools storing query text in cookies"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG105",
+      "references": [
+        "https://owasp.org/www-community/attacks/SQL_Injection"
+      ],
+      "positive_examples": [
+        "id=1%20union%20select%20password",
+        "auth=x%27%20or%201%3D1",
+        "q=union+all+select+name",
+        "id=' or '1'='1"
+      ],
+      "negative_examples": [
+        "session=abc123; theme=dark",
+        "prefs=union-selection",
+        "note=rock%20and%20roll",
+        "filter=color%3Dred%20and%20size%3D2"
+      ],
+      "last_reviewed": "2027-01-01"
+    },
+    {
+      "id": "NG-106",
+      "name": "Traversal or stream-wrapper payload in cookie header (OPTIONAL)",
+      "category": "optional-cookie",
+      "module": "cookie",
+      "target": "HTTP_COOKIE",
+      "pattern": "(?:\\.\\.(?:/|%2f|\\x5c|%5c)|(?:php|expect|data)://|/etc/passwd|\\x5cwindows\\x5cwin\\.ini)",
+      "severity": "medium",
+      "confidence": "low",
+      "default_enabled": false,
+      "description": "OPTIONAL limited cookie module: path traversal, PHP stream-wrapper or sensitive system-file reference inside the Cookie header. Ships only in the optional cookie file; core never includes it.",
+      "rationale": "Legacy applications sometimes use cookie values as file paths or include targets. The rule is optional and low-confidence because relative-path preferences can legitimately contain ../ spellings.",
+      "compatibility_notes": "Enable only after monitor-mode/staging review. Apps storing relative paths in cookies may collide; scope-exclude NG-106 or do not enable the module.",
+      "false_positive_scenarios": [
+        "Cookies storing relative return paths such as ../dashboard",
+        "Documentation/demo cookies containing wrapper examples"
+      ],
+      "exclusion_env": "NAAB_GATE_EXCLUDE_NG106",
+      "references": [
+        "https://owasp.org/www-community/attacks/Path_Traversal"
+      ],
+      "positive_examples": [
+        "file=../../etc/passwd",
+        "inc=php://filter/convert.base64-encode/resource=index",
+        "path=%2e%2e%2fsecret"
+      ],
+      "negative_examples": [
+        "return=/dashboard/settings",
+        "prefs=lang%3Dfa%3Btheme%3Ddark",
+        "file=report-2027.pdf"
+      ],
+      "last_reviewed": "2027-01-01"
     }
   ]
 }

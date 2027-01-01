@@ -8,7 +8,7 @@ Last updated: 2026-12-28. Canonical status snapshot lives in
 ### 1.1.2 (2026-12-28) — finalized locally, pending commit/tag/publish
 - Deep-review fixes on the unpublished 1.1.1 tree: encoded-boundary bypass
   closure, wider SQL/XSS/shell/sensitive-file coverage, NG-001 multiline-form
-  FP fix, self-contained 75-member release archive with real Nginx smoke
+  FP fix, self-contained 78-member release archive with real Nginx smoke
   verification, split oversized Nginx maps, installer/exclusions/tooling
   hardening, EN/FA doc corrections (see CHANGELOG [1.1.2]).
 - 30 core rules + 3 optional bot rules. 1.1.0 and 1.1.1 were never tagged or

@@ -40,6 +40,8 @@ KNOWN_FN_IDS = frozenset()
 REGISTRY = ROOT / "rules" / "registry" / "rules.json"
 MALICIOUS = ROOT / "tests" / "corpus" / "malicious.json"
 BENIGN = ROOT / "tests" / "corpus" / "benign.json"
+COOKIE_MALICIOUS = ROOT / "tests" / "corpus" / "cookie-malicious.json"
+COOKIE_BENIGN = ROOT / "tests" / "corpus" / "cookie-benign.json"
 
 
 def _expand(path):
@@ -88,6 +90,23 @@ def _load_json(path):
         return obj
     return json.loads(pathlib.Path(path).read_text(encoding="utf-8"),
                       object_pairs_hook=reject)
+
+
+def _evaluate_optional_cookie(reg):
+    rules=[r for r in reg["rules"] if r["module"]=="cookie"]
+    compiled=[(r,re.compile(build_mod.effective_pattern(r),re.IGNORECASE|re.ASCII)) for r in rules]
+    tp=tn=fp=fn=0; fp_ids=[]; fn_ids=[]
+    for path in (COOKIE_MALICIOUS,COOKIE_BENIGN):
+        ds=_load_json(path)
+        for case in ds["cases"]:
+            matched=[r["id"] for r,rx in compiled if rx.search(_extract_target(case,r))]
+            if case["expected_detect"] and matched: tp+=1
+            elif case["expected_detect"]: fn+=1; fn_ids.append(case["id"])
+            elif matched: fp+=1; fp_ids.append(case["id"])
+            else: tn+=1
+    return {"rules_evaluated":len(rules),"tp":tp,"tn":tn,"fp":fp,"fn":fn,
+            "precision":_safe_div(tp,tp+fp),"recall":_safe_div(tp,tp+fn),
+            "fpr":_safe_div(fp,fp+tn),"fp_ids":fp_ids,"fn_ids":fn_ids}
 
 
 def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
@@ -261,6 +280,7 @@ def evaluate(registry_path=REGISTRY, mal_path=MALICIOUS, ben_path=BENIGN):
         "fp_examples": fp_examples,
         "fn_examples": fn_examples,
         "rules": rule_rows,
+        "optional_cookie": _evaluate_optional_cookie(reg),
         "unknown_fn_ids": sorted(e["id"] for e in fn_examples if e["id"] not in KNOWN_FN_IDS),
         "methodology_note": (
             "Per-rule TP/FP are non-exclusive attributions (one case can credit "
@@ -331,6 +351,10 @@ def write_reports(report, out_dir):
         for ex in report["fp_examples"]:
             md_lines.append(
                 f"- `{ex['id']}` ({ex['app']}, rules={','.join(ex.get('rule_ids', []))}): `{ex['path']}`")
+    oc=report.get("optional_cookie",{})
+    md_lines += ["", "## Optional limited cookie module (separate from core)", "",
+                 f"- Rules evaluated: **{oc.get('rules_evaluated',0)}** (NG-104..106, off by default)",
+                 f"- TP={oc.get('tp')} TN={oc.get('tn')} FP={oc.get('fp')} FN={oc.get('fn')} precision={oc.get('precision')} recall={oc.get('recall')} fpr={oc.get('fpr')}"]
     md_lines += ["", f"> {report['methodology_note']}", ""]
 
     md_path = out_dir / "evaluation-report.md"
@@ -352,6 +376,8 @@ def main(argv=None):
     print(
         f"Eval: TP={report['tp']} TN={report['tn']} FP={report['fp']} FN={report['fn']} "
         f"precision={report['precision']} recall={report['recall']} fpr={report['fpr']}")
+    oc=report["optional_cookie"]
+    print(f"Optional cookie: TP={oc['tp']} TN={oc['tn']} FP={oc['fp']} FN={oc['fn']} precision={oc['precision']} recall={oc['recall']} fpr={oc['fpr']}")
     if report["fn_examples"]:
         print("FN gaps:", ", ".join(e["id"] for e in report["fn_examples"]),
               "(known:", ", ".join(sorted(KNOWN_FN_IDS)) or "none", ")")
@@ -363,7 +389,10 @@ def main(argv=None):
               "- fix the rule or add the ID to KNOWN_FN_IDS with a documented rationale",
               file=sys.stderr)
         return 1
-    if args.fail_on_fp and report["fp"] > 0:
+    if report["optional_cookie"]["fn"] > 0:
+        print("FAIL: optional cookie false negative(s):", report["optional_cookie"]["fn_ids"], file=sys.stderr)
+        return 1
+    if args.fail_on_fp and (report["fp"] > 0 or report["optional_cookie"]["fp"] > 0):
         print("FAIL: false positive(s) detected on benign corpus:", report["fp_examples"], file=sys.stderr)
         return 1
     return 0

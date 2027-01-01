@@ -68,3 +68,18 @@
 به‌صورت عمدی مطابقت می‌کنند — فهرست دستورها واژه‌های روزمره (env، echo، find،
 head، tail، ps، dig، eval، exec) را هم شامل می‌شود. فقط روی همان مسیر، استثنای
 محدود برای NG-030 بگذارید.
+
+
+## ماژول اختیاری محدود کوکی (NG-104 تا NG-106)
+
+پیش‌فرض **غیرفعال** است و فقط با افزودن `cookie.htaccess.optional` در آپاچی یا
+`--with-cookie` در Nginx فعال می‌شود:
+
+| ID | قانون | هدف | شدت/اطمینان |
+|---|---|---|---|
+| NG-104 | بار اسکریپت یا رویداد در هدر Cookie | HTTP_COOKIE | medium/medium |
+| NG-105 | بار تزریق SQL در هدر Cookie | HTTP_COOKIE | medium/medium |
+| NG-106 | بار traversal یا stream-wrapper در هدر Cookie | HTTP_COOKIE | medium/low |
+
+فقط پس از تست staging/monitor فعال شود؛ کوکی نشست/توکن و ترجیحات مستعد مثبت
+کاذب‌اند و کوکی کامل هرگز نباید لاگ شود.

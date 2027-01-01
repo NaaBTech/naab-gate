@@ -14,7 +14,7 @@ Security over feature count; a change that breaks legitimate traffic is a regres
 
 ## 2. Current architecture
 
-- Canonical rules: `rules/registry/rules.json` (33 rules in 1.1.2: 30 core NG-001…NG-030 + 3 optional bots NG-101…103; published 1.0.0 has 32; 1.1.0/1.1.1/1.1.2 unpublished).
+- Canonical rules: `rules/registry/rules.json` (36 rules in 1.1.2 tree: 30 core NG-001…NG-030 + 3 optional bots NG-101…103 + 3 optional limited cookie NG-104…106; published 1.0.0 has 32; 1.1.0/1.1.1/1.1.2 unpublished).
 - `scripts/build.py` validates the registry and generates `dist/apache/` and `dist/nginx/` artifacts.
   Never hand-edit generated rule blocks.
 - Artifacts: Apache core `.htaccess`, optional bots, optional hardening, optional WordPress profile,
@@ -58,7 +58,7 @@ docs/{en,fa,research,architecture,roadmap}                    documentation
   Nginx (generated `map`+server edition; tested on 1.31.11 locally and Linux CI).
 - **Staging-validated:** WordPress 7.2 + WooCommerce 11.4.1 on Apache 2.4.72/PHP 8.3.36
   (see `docs/research/wordpress-woocommerce-compatibility.md`).
-- **Unverified (never claim):** LiteSpeed Enterprise, OpenLiteSpeed, Caddy, IIS.
+- **Experimental / unverified (never claim supported):** LiteSpeed Enterprise and OpenLiteSpeed (`.htaccess` core may be tried on staging only; no live LiteSpeed test yet). Caddy/IIS unsupported.
 
 ## 5. Canonical rule-management process
 
@@ -132,7 +132,7 @@ commit; never move an existing tag. Package script: `scripts/package_release.py`
   plugin/theme ZIP flows, and sample SEO/cache/security/form/backup plugins were
   staging-tested with stated limits — see docs/en/wordpress.md.)
 - WooCommerce API-key auth over plain HTTP unvalidated (WC requires SSL).
-- LiteSpeed/OpenLiteSpeed unverified.
+- LiteSpeed/OpenLiteSpeed experimental and unverified; staging trial only, no support claim.
 
 ## 13. Outstanding roadmap tasks
 

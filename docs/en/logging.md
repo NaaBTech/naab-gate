@@ -49,3 +49,64 @@ Recommended diagnostic workflow:
 2. Inspect structured JSON logs (`dist/apache/naab-gate-logging.conf` or `dist/nginx/naab-gate-logging.conf`).
 3. Add narrow, scoped per-rule exclusions (`configuration.md` for Apache, `config/nginx/exclusions.json` for Nginx).
 4. Re-enable `blocking` mode and re-test.
+
+## Forwarding to syslog
+
+The JSON security log can be shipped to the system journal/syslog instead of
+(or in addition to) a file. Nothing about the log content changes: still no
+query string, cookies, `Authorization` or POST bodies.
+
+Nginx (inside `server {}`, with `naab-gate-logging.conf` included in
+`http {}` as usual):
+
+```nginx
+access_log syslog:server=unix:/dev/log,tag=naab_gate,nohostname naabgate_json if=$naab_log;
+```
+
+Apache (server/VirtualHost scope, next to the `naabgate_json` `LogFormat`
+from `dist/apache/naab-gate-logging.conf`):
+
+```apache
+CustomLog "|/usr/bin/logger -t naab-gate -p local1.info" naabgate_json env=NAAB_GATE_RULE
+```
+
+Piped `logger` runs as a child of Apache: keep the absolute path, do not
+route it through a shell, and prefer a local socket/journal over UDP syslog
+to a remote host unless that channel is itself protected — the log contains
+client IPs and requested paths.
+
+## Fail2ban (repeat offenders)
+
+NaaB Gate already blocks each attack-shaped request; Fail2ban adds a
+time-boxed IP ban for addresses that keep probing. Point a jail at the JSON
+security log and match only `decision":"blocked"` lines — never
+`would_block` (monitor mode must not ban anyone):
+
+```ini
+# /etc/fail2ban/filter.d/naab-gate.conf
+[Definition]
+failregex = ^.*"client_ip":"<HOST>".*"mode":"blocking","decision":"blocked"\}$
+ignoreregex =
+```
+
+```ini
+# /etc/fail2ban/jail.d/naab-gate.local
+[naab-gate]
+enabled  = true
+filter   = naab-gate
+logpath  = /var/log/nginx/naabgate-security.jsonl
+maxretry = 10
+findtime = 10m
+bantime  = 1h
+```
+
+Adjust `logpath` to your Apache/Nginx JSON log. Start conservative
+(`maxretry` 10, short `bantime`): a shared NAT/proxy address can aggregate
+many unrelated users, and if the site sits behind a CDN or reverse proxy,
+`client_ip` is only the real client when `mod_remoteip` /
+`set_real_ip_from` is configured with your proxy's ranges (see above) —
+banning the proxy's address would ban everyone. Test the filter against
+your real log first with `fail2ban-regex /var/log/nginx/naabgate-security.jsonl /etc/fail2ban/filter.d/naab-gate.conf`
+and confirm monitor-mode (`would_block`) lines do not match. The regex
+above is regression-tested against the shipped JSON field order in
+`tests/unit/test_logging_docs.py`.

@@ -37,6 +37,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKAGE_FILES = [
     "dist/apache/.htaccess",
     "dist/apache/bots.htaccess.optional",
+    "dist/apache/cookie.htaccess.optional",
     "dist/apache/hardening.htaccess.optional",
     "dist/apache/naab-gate-logging.conf",
     "dist/apache/wordpress.htaccess.optional",
@@ -46,6 +47,8 @@ PACKAGE_FILES = [
     "dist/nginx/naab-gate-server.conf",
     "dist/nginx/naab-gate-bots-maps.conf",
     "dist/nginx/naab-gate-bots-server.conf",
+    "dist/nginx/naab-gate-cookie-maps.conf",
+    "dist/nginx/naab-gate-cookie-server.conf",
     "dist/nginx/naab-gate-hardening.conf",
     "dist/nginx/naab-gate-logging.conf",
     "config/nginx/exclusions.json",

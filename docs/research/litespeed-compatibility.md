@@ -8,7 +8,7 @@
 | Item | Detail |
 |---|---|
 | Date | 2026-12-18 |
-| Verdict | **UNVERIFIED — do not claim support.** Apache HTTP Server 2.4 remains the only confirmed supported platform. |
+| Verdict | **EXPERIMENTAL / UNVERIFIED — staging trial only; do not claim support.** Apache HTTP Server 2.4 remains the only confirmed supported platform. |
 | Test environment | None available: no LiteSpeed/OpenLiteSpeed binary in the local environment, and per task constraints no Docker was introduced as a prerequisite. No compatibility claim below is backed by a live server test. |
 
 ## What official documentation establishes (verified)
@@ -50,7 +50,7 @@ guarantee:
 
 ## Conclusion
 
-LiteSpeed Enterprise and OpenLiteSpeed are **explicitly unverified** for NaaB Gate.
+LiteSpeed Enterprise and OpenLiteSpeed are **experimental / explicitly unverified** for NaaB Gate: the Apache `.htaccess` core may be tried on a disposable staging instance, but that is not support.
 The OLS documentation shows `.htaccess` rewrite auto-loading exists, which makes a future
 port plausible, but until the test suite runs green on a real LiteSpeed-family server,
 the only supported platform remains **Apache HTTP Server 2.4 with `mod_rewrite`**.

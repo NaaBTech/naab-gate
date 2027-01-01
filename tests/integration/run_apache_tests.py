@@ -152,6 +152,7 @@ def main():
     fixtures = json.loads(FIXTURES.read_text(encoding="utf-8"))
     core = (DIST / ".htaccess").read_text(encoding="utf-8")
     bots = (DIST / "bots.htaccess.optional").read_text(encoding="utf-8")
+    cookie = (DIST / "cookie.htaccess.optional").read_text(encoding="utf-8")
     hardening = (DIST / "hardening.htaccess.optional").read_text(encoding="utf-8")
     wp_profile = (DIST / "wordpress.htaccess.optional").read_text(encoding="utf-8")
 
@@ -318,6 +319,14 @@ def main():
         run_cases(inst, fixtures["bots_block"], True, results, "bots/block")
         run_cases(inst, fixtures["bots_allow"], False, results, "bots/allow")
 
+        print("[cookie] core alone must allow cookie payload; core+cookie must block it")
+        inst.set_htaccess(core)
+        status, _, _ = request(inst.port, fixtures["cookie_block"][0])
+        results.check("cookie: script cookie allowed by core alone", status != 403, f"got {status}")
+        inst.set_htaccess(core + "\n" + cookie)
+        run_cases(inst, fixtures["cookie_block"], True, results, "cookie/block")
+        run_cases(inst, fixtures["cookie_allow"], False, results, "cookie/allow")
+
         # 6. Hardening module.
         print("[hardening] core + hardening")
         inst.set_htaccess(core + "\n" + hardening)
@@ -371,6 +380,7 @@ def main():
         registry_version = registry["registry_version"]
         core_rules = [r for r in registry["rules"] if r["module"] == "core" and r["default_enabled"]]
         bots_rules = [r for r in registry["rules"] if r["module"] == "bots"]
+        cookie_rules = [r for r in registry["rules"] if r["module"] == "cookie"]
         inst.set_htaccess(core)
         run_cases(inst, registry_cases(core_rules, positives=False), False, results, "registry/core-negatives")
         for rule in core_rules:
@@ -395,6 +405,12 @@ def main():
             inst.set_htaccess(build_mod.render_block([rule], registry_version, optional=True))
             run_cases(inst, registry_cases([rule], negatives=False), True, results,
                       f"registry/bots-isolated:{rule['id']}")
+        inst.set_htaccess(core + "\n" + cookie)
+        run_cases(inst, registry_cases(cookie_rules, positives=False), False, results, "registry/cookie-negatives")
+        for rule in cookie_rules:
+            inst.set_htaccess(build_mod.render_block([rule], registry_version, optional=True))
+            run_cases(inst, registry_cases([rule], negatives=False), True, results,
+                      f"registry/cookie-isolated:{rule['id']}")
 
         # 7c. BOM regression (rc1 P1 + rc2 P1): Apache itself 500s on a
         # BOM-prefixed .htaccess (verified: baseline also 500), so the

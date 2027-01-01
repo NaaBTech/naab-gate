@@ -16,6 +16,7 @@ semantics. Design records: `docs/architecture/nginx-edition.md` and
 | `dist/nginx/naab-gate-maps.conf` | `http {}` | One `map` per core rule (oversized patterns split into sub-maps + combiner); yields the rule ID on match |
 | `dist/nginx/naab-gate-server.conf` | `server {}` | Single enforcement gate: respects mode + exclusions, sets attribution vars, returns 403 only in `blocking` |
 | `dist/nginx/naab-gate-bots-maps.conf` + `naab-gate-bots-server.conf` | http/server | Optional NG-101...103 (off by default) |
+| `dist/nginx/naab-gate-cookie-maps.conf` + `naab-gate-cookie-server.conf` | http/server | Optional limited cookie NG-104...106 (off by default; installer `--with-cookie`) |
 | `dist/nginx/naab-gate-hardening.conf` | `server {}` | Optional sensitive-file denies + security headers |
 | `dist/nginx/naab-gate-logging.conf` | `http {}` | Optional structured JSON security log (`log_format naabgate_json escape=json`) |
 
@@ -34,7 +35,7 @@ python scripts/install_nginx.py install --nginx-conf /etc/nginx/nginx.conf --ser
 
 Other subcommands: `status` and `verify` are read-only (`--nginx-conf` required;
 no `--yes`); `remove` is dry-run by default, pass `--yes` to apply.
-See `--help` for explicit paths, `--with-bots`, `--with-hardening`, and `--with-logging`.
+See `--help` for explicit paths, `--with-bots`, `--with-cookie`, `--with-hardening`, and `--with-logging`.
 
 ## Manual installation
 
@@ -135,7 +136,7 @@ segment boundaries when `path_prefix` has no trailing `/`, and produces determin
   (2026-12-28 integration run), and Linux CI (`apt-get install nginx`) for the
   merged v1.1 tree. The 1.1.1/1.1.2 trees are unpublished and still await
   remote CI confirmation on their exact merge commit.
-  LiteSpeed/OpenLiteSpeed remain **unverified** — this edition is not claimed for them.
+  LiteSpeed/OpenLiteSpeed remain **experimental / unverified** — staging trial only; this edition is not claimed as supported for them.
 
 ## Tests
 

@@ -32,7 +32,7 @@ Usage:
   python scripts/install_nginx.py discover [--binary PATH] [--nginx-conf PATH]
   python scripts/install_nginx.py status   --nginx-conf PATH [--server-conf PATH]
   python scripts/install_nginx.py install  --nginx-conf PATH [--server-conf PATH]
-                                           [--install-dir DIR] [--with-bots]
+                                           [--install-dir DIR] [--with-bots] [--with-cookie]
                                            [--with-hardening] [--with-logging]
                                            [--binary PATH] [--yes] [--reload]
   python scripts/install_nginx.py remove   --nginx-conf PATH [--server-conf PATH]
@@ -63,6 +63,8 @@ CORE_HTTP_FILES = [
 CORE_SERVER_FILES = ["naab-gate-server.conf"]
 BOTS_HTTP_FILES = ["naab-gate-bots-maps.conf"]
 BOTS_SERVER_FILES = ["naab-gate-bots-server.conf"]
+COOKIE_HTTP_FILES = ["naab-gate-cookie-maps.conf"]
+COOKIE_SERVER_FILES = ["naab-gate-cookie-server.conf"]
 HARDENING_SERVER_FILES = ["naab-gate-hardening.conf"]
 LOGGING_HTTP_FILES = ["naab-gate-logging.conf"]
 # Files a user legitimately customizes in the install dir (mode map,
@@ -445,6 +447,8 @@ def _detect_duplicates(text):
         "naab-gate-exclusions-maps.conf",
         "naab-gate-bots-maps.conf",
         "naab-gate-bots-server.conf",
+        "naab-gate-cookie-maps.conf",
+        "naab-gate-cookie-server.conf",
         "naab-gate-hardening.conf",
         "naab-gate-logging.conf",
     )
@@ -499,13 +503,16 @@ def _validate_install_dir(install_dir):
     return path
 
 
-def _build_http_block(version, install_dir, with_bots, with_logging):
+def _build_http_block(version, install_dir, with_bots, with_logging, with_cookie=False):
     idir = pathlib.Path(install_dir).as_posix().rstrip("/")
     lines = [f"# BEGIN NAAB GATE NGINX {version} [HTTP]"]
     for name in CORE_HTTP_FILES:
         lines.append(f"    include {idir}/{name};")
     if with_bots:
         for name in BOTS_HTTP_FILES:
+            lines.append(f"    include {idir}/{name};")
+    if with_cookie:
+        for name in COOKIE_HTTP_FILES:
             lines.append(f"    include {idir}/{name};")
     if with_logging:
         for name in LOGGING_HTTP_FILES:
@@ -514,7 +521,7 @@ def _build_http_block(version, install_dir, with_bots, with_logging):
     return "\n".join(lines) + "\n"
 
 
-def _build_server_block(version, install_dir, with_bots, with_hardening, with_logging, log_path, indent="    "):
+def _build_server_block(version, install_dir, with_bots, with_hardening, with_logging, log_path, indent="    ", with_cookie=False):
     _validate_log_path(log_path)
     idir = pathlib.Path(install_dir).as_posix().rstrip("/")
     inner = indent + "    "
@@ -528,6 +535,9 @@ def _build_server_block(version, install_dir, with_bots, with_hardening, with_lo
             lines.append(f"{inner}include {idir}/{name};")
     if with_bots:
         for name in BOTS_SERVER_FILES:
+            lines.append(f"{inner}include {idir}/{name};")
+    if with_cookie:
+        for name in COOKIE_SERVER_FILES:
             lines.append(f"{inner}include {idir}/{name};")
     lines.append(f"{inner}# END NAAB GATE NGINX {version}")
     return "\n".join(lines) + "\n"
@@ -593,10 +603,12 @@ def _run_nginx_reload(binary, nginx_conf):
         return False, str(exc)
 
 
-def _selected_dist_files(with_bots, with_hardening, with_logging):
+def _selected_dist_files(with_bots, with_hardening, with_logging, with_cookie=False):
     names = list(CORE_HTTP_FILES) + list(CORE_SERVER_FILES)
     if with_bots:
         names += BOTS_HTTP_FILES + BOTS_SERVER_FILES
+    if with_cookie:
+        names += COOKIE_HTTP_FILES + COOKIE_SERVER_FILES
     if with_hardening:
         names += HARDENING_SERVER_FILES
     if with_logging:
@@ -634,7 +646,7 @@ def discover(binary=None, nginx_conf=None):
 
 
 def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gate",
-                  with_bots=False, with_hardening=False, with_logging=False,
+                  with_bots=False, with_hardening=False, with_logging=False, with_cookie=False,
                   log_path="/var/log/nginx/naabgate-security.jsonl",
                   binary=None, apply=False, reload_nginx=False, force=False):
     if with_logging:
@@ -644,7 +656,7 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
     install_dir = _validate_install_dir(install_dir)
     version = _version()
 
-    dist_files = _selected_dist_files(with_bots, with_hardening, with_logging)
+    dist_files = _selected_dist_files(with_bots, with_hardening, with_logging, with_cookie)
     missing = [f for f in dist_files if not (DIST_NGINX / f).exists()]
     if missing:
         raise NginxInstallError(
@@ -693,9 +705,9 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
     _s_open, s_close, s_indent, _s_depth, _s_parent = srv_blocks[0]
 
     http_snippet = _normalize_block_indent(
-        _build_http_block(version, install_dir, with_bots, with_logging), h_indent + "    ")
+        _build_http_block(version, install_dir, with_bots, with_logging, with_cookie), h_indent + "    ")
     srv_snippet = _normalize_block_indent(
-        _build_server_block(version, install_dir, with_bots, with_hardening, with_logging, log_path),
+        _build_server_block(version, install_dir, with_bots, with_hardening, with_logging, log_path, with_cookie=with_cookie),
         s_indent + "    ")
 
     if _same_file(server_path, nginx_conf):
@@ -744,7 +756,7 @@ def install_nginx(nginx_conf, server_conf=None, install_dir="/etc/nginx/naab-gat
     plan += [
         f"  http {{}} include target: {nginx_conf}",
         f"  server {{}} include target: {server_path} (first server block of {len(srv_blocks)})",
-        f"  options: bots={with_bots} hardening={with_hardening} logging={with_logging}",
+        f"  options: bots={with_bots} cookie={with_cookie} hardening={with_hardening} logging={with_logging}",
         f"  reload after verify: {reload_nginx}",
     ]
     if len(srv_blocks) > 1:
@@ -930,6 +942,7 @@ def main(argv=None):
     p_inst.add_argument("--server-conf", default=None)
     p_inst.add_argument("--install-dir", default="/etc/nginx/naab-gate")
     p_inst.add_argument("--with-bots", action="store_true")
+    p_inst.add_argument("--with-cookie", action="store_true", help="enable optional limited cookie-payload module NG-104..106 (off by default)")
     p_inst.add_argument("--with-hardening", action="store_true")
     p_inst.add_argument("--with-logging", action="store_true")
     p_inst.add_argument("--log-path", default="/var/log/nginx/naabgate-security.jsonl")
@@ -962,7 +975,7 @@ def main(argv=None):
         if args.command == "install":
             print(install_nginx(
                 args.nginx_conf, server_conf=args.server_conf,
-                install_dir=args.install_dir, with_bots=args.with_bots,
+                install_dir=args.install_dir, with_bots=args.with_bots, with_cookie=args.with_cookie,
                 with_hardening=args.with_hardening, with_logging=args.with_logging,
                 log_path=args.log_path, binary=args.binary,
                 apply=args.yes, reload_nginx=args.reload, force=args.force))

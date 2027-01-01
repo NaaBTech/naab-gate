@@ -32,7 +32,7 @@ Run `.github/workflows/release-validate.yml` (`workflow_dispatch`, optionally pa
 
 `scripts/package_release.py` produces:
 
-- `naab-gate-<version>-apache.zip` — byte-reproducible across OSes (fixed timestamps, LF line endings, Unix creator system, symlink refusal). Despite the `-apache` name it contains both editions plus registry/build tooling (75 members at 1.1.2); renaming the archive is an owner decision.
+- `naab-gate-<version>-apache.zip` — byte-reproducible across OSes (fixed timestamps, LF line endings, Unix creator system, symlink refusal). Despite the `-apache` name it contains both editions plus registry/build tooling (78 members at 1.1.2); renaming the archive is an owner decision.
 - `SHA256SUMS` — LF-clean SHA-256 checksum for verification via `sha256sum -c SHA256SUMS`.
 - `MANIFEST.json` — version, source Git commit SHA, builder Python/platform, archive size & checksum, and zero-runtime-dependency SBOM-lite summary.
 

@@ -324,12 +324,15 @@ def main():
     all_rules = registry["rules"]
     core_rules = [r for r in all_rules if r["module"] == "core" and r["default_enabled"]]
     bots_rules = [r for r in all_rules if r["module"] == "bots"]
+    cookie_rules = [r for r in all_rules if r["module"] == "cookie"]
     mode_default = (DIST_NGINX / "naab-gate-mode.conf").read_text(encoding="utf-8")
     core_maps = (DIST_NGINX / "naab-gate-maps.conf").read_text(encoding="utf-8")
     empty_excl = (DIST_NGINX / "naab-gate-exclusions-maps.conf").read_text(encoding="utf-8")
     core_server = (DIST_NGINX / "naab-gate-server.conf").read_text(encoding="utf-8")
     bots_maps = (DIST_NGINX / "naab-gate-bots-maps.conf").read_text(encoding="utf-8")
     bots_server = (DIST_NGINX / "naab-gate-bots-server.conf").read_text(encoding="utf-8")
+    cookie_maps = (DIST_NGINX / "naab-gate-cookie-maps.conf").read_text(encoding="utf-8")
+    cookie_server = (DIST_NGINX / "naab-gate-cookie-server.conf").read_text(encoding="utf-8")
     hardening_conf = (DIST_NGINX / "naab-gate-hardening.conf").read_text(encoding="utf-8")
 
     workdir = pathlib.Path(args.keep_workdir) if args.keep_workdir else pathlib.Path(tempfile.mkdtemp(prefix="naab-nginx-"))
@@ -448,6 +451,19 @@ def main():
             inst.reload()
             run_cases(inst, registry_cases([rule], negatives=False), True, results, f"registry/bots-isolated:{rule['id']}")
 
+        print("[cookie] core + cookie includes")
+        inst.set_includes(core_maps + "\n" + cookie_maps, core_server + "\n" + cookie_server, mode_default, empty_excl)
+        inst.reload()
+        run_cases(inst, fixtures["cookie_block"], True, results, "cookie/block")
+        run_cases(inst, fixtures["cookie_allow"], False, results, "cookie/allow")
+        run_cases(inst, registry_cases(cookie_rules, positives=False), False, results, "registry/cookie-negatives")
+        for rule in cookie_rules:
+            inst.set_includes(core_maps + "\n" + build_mod.render_nginx_maps([rule], version, optional=True),
+                              core_server + "\n" + build_mod.render_nginx_server([rule], version, optional=True),
+                              mode_default, empty_excl)
+            inst.reload()
+            run_cases(inst, registry_cases([rule], negatives=False), True, results, f"registry/cookie-isolated:{rule['id']}")
+
         print("[hardening] core + hardening snippet")
         inst.set_includes(core_maps, core_server + "\n" + hardening_conf, mode_default, empty_excl)
         inst.reload()
@@ -494,7 +510,7 @@ def main():
         ng_conf.write_text(orig_ng_conf, encoding="utf-8")
         install_nginx_mod.install_nginx(
             ng_conf, install_dir=inst_dir / "naab-gate",
-            with_bots=True, with_hardening=True, with_logging=True,
+            with_bots=True, with_cookie=True, with_hardening=True, with_logging=True,
             log_path=(inst_dir / "sec.jsonl").as_posix(),
             binary=str(binary), apply=True, reload_nginx=False)
         st = install_nginx_mod.status_nginx(ng_conf)

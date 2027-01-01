@@ -14,7 +14,19 @@ application runs — for Apache 2.4 (`.htaccess`) and Nginx (generated `map`+ser
 No database, no PHP runtime, no root access for the Apache edition. Built for personal and
 business websites, WordPress, PHP applications, shared hosting, and VPS/dedicated servers.
 
-**Latest published release:** `1.0.0` stable — tag `v1.0.0` pointing to commit
+> **Status: Beta — published 1.0.0; 1.1.2 in this tree, not yet published.**
+> **Start here:** [Quick start](#quick-start) · [Simple guide (EN)](docs/en/simple-guide.md) ·
+> [راهنمای ساده فارسی](docs/fa/simple-guide.md) · [Limitations](docs/en/limitations.md)
+
+**Why not just Cloudflare Free, ModSecurity, or Wordfence?** If you can put a CDN/WAF in
+front of your site, run ModSecurity with CRS on your server, or use a maintained WordPress
+security plugin, do that — each sees more of the request (including POST bodies) than an
+`.htaccess` ruleset can. NaaB Gate is for the common case where none of those is available:
+shared hosting with no root, no server modules, and no appetite for a heavy plugin. It trades
+depth for zero-install, auditable, corpus-tested blocking of common attack shapes in the URL
+and query string, and it says plainly what it cannot inspect.
+
+**Latest published release:** `1.0.0` — tag `v1.0.0` pointing to commit
 `9057be7` (GitHub Actions CI `50745004015` green: build **PASS**, unit **39/39**,
 Apache integration **309/309**, Nginx integration **290/290**; release assets verified
 by download + SHA-256). See [CHANGELOG.md](CHANGELOG.md).
@@ -67,11 +79,10 @@ Manual install, updating, and rollback: [docs/en/installation.md](docs/en/instal
 
 ## What it does / does not do
 
-- **Does:** 30 core conservative, corpus-tested rules (+ 3 optional bots rules;
+- **Does:** 30 core conservative, corpus-tested rules (+ 3 optional bots rules and 3 optional limited cookie rules NG-104…106, off by default;
   29 core in published 1.0.0) against query-string SQLi/XSS/code-injection
   shapes, traversal (incl. double-encoded), sensitive-file access (`.env`, VCS metadata,
-  dumps, config), malformed/oversized requests, cookie CRLF/NUL only (cookie/
-  referer/user-agent payloads are not inspected in core), TRACK method —
+  dumps, config), malformed/oversized requests, cookie CRLF/NUL in core; limited cookie SQLi/XSS/traversal payloads only in the opt-in cookie module, TRACK method —
   each with a stable ID (`NG-001`…), severity/confidence metadata, per-rule exclusions, and
   an emergency off-switch.
 - **Does not:** inspect POST bodies/uploads/JSON (impossible in `.htaccess` mod_rewrite),
@@ -141,6 +152,13 @@ AGPL-3.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). NaaB Gate is an independ
 implementation informed by research into prior art (8G/nG family, BBQ, Deny All, htpw,
 ModSecurity/CRS, SamWaf) — see `docs/research/competitive-analysis.md` for provenance and
 licence decisions. No upstream ruleset, code, or documentation was incorporated.
+
+## More from NaaB Tech
+
+- [NaaB Tools](https://naabtools.ir) — browser-based everyday and developer tools.
+- [NaaB SysCheck](https://github.com/NaaBTech/naab-syscheck) — single-file PHP server and hosting diagnostics.
+- [NaaB Security Checklist](https://github.com/NaaBTech/naab-security-checklist) — verifiable security checklists with testable controls.
+- [NaaB Smurf](https://github.com/NaaBTech/naab-smurf) — explainable Dota 2 draft workbench.
 
 ---
 
