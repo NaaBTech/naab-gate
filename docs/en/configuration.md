@@ -9,6 +9,7 @@ optional modules, per-rule exclusions, and the emergency off-switch.
 | File | Contents | Enable when |
 |---|---|---|
 | `dist/apache/bots.htaccess.optional` | NG-101…103: scanner UA signatures, encoded NUL/CRLF in UA/referrer | You want scanner friction and accept that User-Agent is spoofable noise-reduction only. Never blocks `curl`, browsers, or search crawlers. |
+| `dist/apache/cookie.htaccess.optional` | NG-104…106: limited script/event-handler, SQLi and traversal/stream-wrapper payloads in the Cookie header | Only after staging/monitor review. Off by default because session/token and preference cookies are false-positive-prone; never log full cookies. |
 | `dist/apache/hardening.htaccess.optional` | `<FilesMatch>` denies (.ht*, .env, dumps, logs), `Options -Indexes`, security headers | Your host's `AllowOverride` permits `Options` and `Header` — test on staging first; if the site 500s, comment out the `Options` line, then the header block (see troubleshooting). |
 | `dist/apache/wordpress.htaccess.optional` | WordPress readme/installer denies + commented examples | WordPress sites only. |
 
@@ -75,7 +76,7 @@ trusted-proxy guidance: [modes-and-logging.md](modes-and-logging.md).
 </IfModule>
 ```
 
-Placed before the core block, this legacy shortcut disables every core and bots rule
+Placed before the core block, this legacy shortcut disables every core, bots and cookie rule
 (equivalent to `NAAB_GATE_MODE:disabled`). It is a debugging aid for diagnosing a
 suspected false positive ("is it NaaB Gate at all?") — the site is unprotected while it
 is present. Remove it as soon as diagnosis is done.

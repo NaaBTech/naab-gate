@@ -118,6 +118,16 @@
     {"name": "browser UA allowed in bots module", "method": "GET", "path": "/", "headers": {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"}},
     {"name": "normal referrer allowed", "method": "GET", "path": "/", "headers": {"Referer": "https://www.google.com/"}}
   ],
+  "cookie_block": [
+    {"name": "NG-104 script in cookie", "method": "GET", "path": "/", "headers": {"Cookie": "prefs=%3Cscript%3Ealert(1)"}},
+    {"name": "NG-105 union select in cookie", "method": "GET", "path": "/", "headers": {"Cookie": "id=1%20union%20select%20password"}},
+    {"name": "NG-106 traversal in cookie", "method": "GET", "path": "/", "headers": {"Cookie": "file=../../etc/passwd"}}
+  ],
+  "cookie_allow": [
+    {"name": "JWT cookie allowed", "method": "GET", "path": "/", "headers": {"Cookie": "session=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"}},
+    {"name": "preference cookie allowed", "method": "GET", "path": "/", "headers": {"Cookie": "prefs=theme%3Ddark%3Blang%3Dfa"}},
+    {"name": "union-selection cookie allowed", "method": "GET", "path": "/", "headers": {"Cookie": "prefs=union-selection"}}
+  ],
   "hardening_block": [
     {"name": "error_log denied by hardening", "method": "GET", "path": "/error_log"},
     {"name": "php_errorlog denied by hardening", "method": "GET", "path": "/php_errorlog"},

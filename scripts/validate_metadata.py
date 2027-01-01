@@ -65,12 +65,15 @@ def validate(tag=None):
     for rel in (
         "dist/apache/.htaccess",
         "dist/apache/bots.htaccess.optional",
+        "dist/apache/cookie.htaccess.optional",
         "dist/nginx/naab-gate-mode.conf",
         "dist/nginx/naab-gate-maps.conf",
         "dist/nginx/naab-gate-exclusions-maps.conf",
         "dist/nginx/naab-gate-server.conf",
         "dist/nginx/naab-gate-bots-maps.conf",
         "dist/nginx/naab-gate-bots-server.conf",
+        "dist/nginx/naab-gate-cookie-maps.conf",
+        "dist/nginx/naab-gate-cookie-server.conf",
     ):
         p = ROOT / rel
         if not p.exists():

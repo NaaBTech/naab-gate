@@ -46,6 +46,17 @@ Severity/confidence describe the signature, not your overall security. Every rul
 | NG-102 | Null byte or CRLF sequence in user-agent (OPTIONAL) | HTTP_USER_AGENT | low/medium |
 | NG-103 | Injection signatures in referrer (OPTIONAL) | HTTP_REFERER | low/low |
 
+## Optional limited cookie module (NG-104…106, off unless appended/included)
+
+| ID | Rule | Target | Sev/Conf |
+|---|---|---|---|
+| NG-104 | Script or event-handler payload in cookie header (OPTIONAL) | HTTP_COOKIE | medium/medium |
+| NG-105 | SQL injection payload in cookie header (OPTIONAL) | HTTP_COOKIE | medium/medium |
+| NG-106 | Traversal or stream-wrapper payload in cookie header (OPTIONAL) | HTTP_COOKIE | medium/low |
+
+Enable only after staging/monitor review; session/token and preference cookies
+are false-positive-prone. Never log full cookie values.
+
 ## Known false-positive scenarios (summary)
 
 Full per-rule rationale, compatibility notes and positive/negative examples live in the registry (`rules/registry/rules.json`) and are exercised by `tests/integration/` against real Apache. Headlines:

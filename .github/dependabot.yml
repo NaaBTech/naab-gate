@@ -1,7 +1,20 @@
+# The pinned dependencies are kept current by Dependabot. Eligible
+# pull requests -- patch updates, and minor updates of a >=1.0
+# dependency; never major, never a 0.x minor -- are auto-merged by
+# .github/workflows/auto-merge.yml (org reusable workflow) once every
+# required check is green; they are not individually reviewed before
+# merging. Major and 0.x-minor pull requests stay open for manual
+# review. The 7-day cooldown lets a bad release be yanked before it
+# is proposed here.
 version: 2
+
 updates:
-  - package-ecosystem: "github-actions"
+  - package-ecosystem: github-actions
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: "build"

@@ -6,6 +6,26 @@ alter corpus intent get new IDs (see docs/en/updating-and-removal.md).
 
 ## [Unreleased]
 
+### Added
+
+- Optional limited cookie-payload module NG-104…106 (script/event-handler,
+  SQLi and traversal/stream-wrapper shapes in the Cookie header), off by
+  default for Apache (`cookie.htaccess.optional`) and Nginx
+  (`--with-cookie`). Core behavior is unchanged. Separate cookie corpora
+  evaluate TP=12 TN=12 FP=0 FN=0; this is finite-corpus evidence, not a
+  production guarantee. LiteSpeed/OpenLiteSpeed are now explicitly labeled
+  **experimental / unverified** (staging trial only; no live LiteSpeed test
+  and no support claim). No version bump yet; repackage before publish.
+
+- Syslog forwarding and Fail2ban repeat-offender examples in
+  `docs/en/logging.md` / `docs/fa/logging.md`, built on the existing
+  JSON security log (blocked decisions only; monitor-mode
+  `would_block` lines never match the documented filter, which is
+  regression-tested in `tests/unit/test_logging_docs.py`). Docs and
+  tests only — no rule, installer or default behavior change, so no
+  version bump; the release archive should be repackaged before the
+  next publish so the packaged docs match.
+
 ## [1.1.2] — 2026-12-28
 
 Deep-review fixes on top of the unpublished 1.1.1 tree (1.1.0 and 1.1.1 were

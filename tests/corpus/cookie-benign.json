@@ -1,0 +1,114 @@
+{
+  "dataset_version": "1.0.0",
+  "description": "Optional limited cookie module benign corpus; evaluated separately from core.",
+  "cases": [
+    {
+      "id": "CKB-001",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "session=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.signature"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-002",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "prefs=theme%3Ddark%3Blang%3Dfa"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-003",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "switch=on; level=3"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-004",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "note=online%20class"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-005",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "prefs=union-selection"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-006",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "note=rock%20and%20roll"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-007",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "filter=color%3Dred%20and%20size%3D2"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-008",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "return=/dashboard/settings"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-009",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "file=report-2027.pdf"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-010",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "wordpress_logged_in=abc%7C123%7Cdef"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-011",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "cart=%7B%22items%22%3A%5B1%2C2%5D%7D"
+      },
+      "expected_detect": false
+    },
+    {
+      "id": "CKB-012",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "consent=analytics%3Dtrue%3Bads%3Dfalse"
+      },
+      "expected_detect": false
+    }
+  ]
+}

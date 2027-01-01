@@ -13,6 +13,14 @@ _Last updated: 2026-12-28 (1.1.2 finalized locally: deep-review fixes on the unp
 | Default branch | `main` (public, PVR, secret scanning, push protection, Dependabot alerts & security updates, branch protection enabled) |
 | Latest verified CI runs (on `main`) | PR #23 `cc7d220`: CI `51746141533` success, CodeQL `51746138353` success (100/100 unit, 530/530 Apache 2.4.66, 512/512 Nginx 1.28.3); PR #22 merge `78ab09c`: CI `51263484682` success, CodeQL `51263483545` success, `release-validate` `51263518599` success, `soak-scheduled` `51263525046` success; published `v1.0.0` @ `9057be7`: CI `50745004015` success, CodeQL `50744725320` success |
 
+## 2027-01-01 local update — limited cookie module + experimental LiteSpeed
+
+- Added optional, off-by-default cookie payload module NG-104..106 (script/event-handler, SQLi, traversal/wrapper); core remains 30 rules and cookie values are never logged in full.
+- Separate cookie corpora: TP=12 TN=12 FP=0 FN=0; core evaluation unchanged TP=80 TN=80 FP=0 FN=0.
+- Local verification on Muse computer: build check 36 rules, unit 132 OK (1 skipped), regex safety pass, links 100/0, Apache integration 653/653, Nginx integration 634/634, package build-and-verify pass.
+- LiteSpeed/OpenLiteSpeed remain experimental/unverified, staging trial only; no support claim and no real LiteSpeed instance test yet.
+- No version bump (still 1.1.2 with Unreleased entry), no commit/tag/push/deploy, no production soak.
+
 ## Verification baseline — 1.1.2 finalized locally 2026-12-28 (exact values)
 
 - Build consistency: PASS (`python scripts/build.py --check`, 33 rules: 30 core, 3 bots, 0 Nginx exclusions)

@@ -6,12 +6,15 @@ User-managed exclusions: config/nginx/exclusions.json
 Generated (do not hand-edit rule blocks):
   dist/apache/.htaccess                    (core module, default-enabled rules)
   dist/apache/bots.htaccess.optional       (optional bots module, off unless included)
+  dist/apache/cookie.htaccess.optional     (optional limited cookie module, off unless included)
   dist/nginx/naab-gate-mode.conf           (default $naab_mode map for http {})
   dist/nginx/naab-gate-maps.conf           (core maps for the Nginx http {} context)
   dist/nginx/naab-gate-exclusions-maps.conf (compiled from config/nginx/exclusions.json)
   dist/nginx/naab-gate-server.conf         (core server{} mode + exclusion + enforcement)
   dist/nginx/naab-gate-bots-maps.conf      (optional bots maps)
   dist/nginx/naab-gate-bots-server.conf    (optional bots server{} rules)
+  dist/nginx/naab-gate-cookie-maps.conf    (optional limited cookie maps)
+  dist/nginx/naab-gate-cookie-server.conf  (optional limited cookie server{} rules)
 Copied verbatim by the build:
   rules/apache/hardening.htaccess          -> dist/apache/hardening.htaccess.optional
   rules/apache/logging.conf                -> dist/apache/naab-gate-logging.conf
@@ -50,7 +53,7 @@ REQUIRED_FIELDS = [
 ]
 SEVERITIES = {"critical", "high", "medium", "low"}
 CONFIDENCES = {"high", "medium", "low"}
-MODULES = {"core", "bots"}
+MODULES = {"core", "bots", "cookie"}
 TARGETS = {
     "QUERY_STRING", "REQUEST_URI", "HTTP_USER_AGENT", "HTTP_REFERER",
     "HTTP_COOKIE", "REQUEST_METHOD", "THE_REQUEST",
@@ -484,13 +487,18 @@ def validate(data):
     return errors
 
 
-def render_block(rules, version, optional):
+def render_block(rules, version, optional=False, *, module_title=None, module_notes=None):
     lines = []
-    title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
+    if module_title is None:
+        title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
+    else:
+        title = module_title
     lines.append(f"# BEGIN NAAB GATE {version} [{title}]")
     lines.append("# NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech")
     lines.append("# Stop malicious requests before they reach your application.")
-    if optional:
+    if module_notes is not None:
+        lines.extend(module_notes)
+    elif optional:
         lines.append("# OPTIONAL: User-Agent / Referer based friction rules only.")
         lines.append("# These signals are attacker-controlled and trivially spoofed;")
         lines.append("# they are noise reduction, never a security boundary.")
@@ -779,11 +787,15 @@ def split_pattern_for_nginx(pattern, limit=NGINX_MAP_PATTERN_LIMIT):
     return out
 
 
-def render_nginx_maps(rules, version, optional):
-    title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
+def render_nginx_maps(rules, version, optional=False, *, module_title=None, module_notes=None):
+    if module_title is None:
+        title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
+    else:
+        title = module_title
     lines = [
         f"# BEGIN NAAB GATE {version} [NGINX MAPS: {title}]",
         "# NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech",
+        *(module_notes if module_notes is not None else ()),
         "# Include in the http {} context. Generated from rules/registry/rules.json;",
         "# do not edit by hand (re-run python scripts/build.py).",
         "# Each map yields the rule ID when its pattern matches, else empty.",
@@ -817,13 +829,28 @@ def render_nginx_maps(rules, version, optional):
     return "\n".join(lines) + "\n"
 
 
-def render_nginx_server(rules, version, optional):
-    title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
+def render_nginx_server(
+    rules, version, optional=False, *, module_title=None, module_notes=None, requires_http=None
+):
+    if module_title is None:
+        title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
+    else:
+        title = module_title
+    if requires_http is None:
+        requires_lines = [
+            "# Requires in http {}: naab-gate-mode.conf, naab-gate-maps.conf,",
+            "# and naab-gate-exclusions-maps.conf.",
+        ]
+    else:
+        requires_lines = [
+            f"# Requires in http {{}}: {', '.join(requires_http[:-1])},",
+            f"# and {requires_http[-1]}.",
+        ]
     lines = [
         f"# BEGIN NAAB GATE {version} [NGINX SERVER: {title}]",
+        *(module_notes if module_notes is not None else ()),
         "# Include inside server {} (evaluated in rewrite phase, before locations).",
-        "# Requires in http {}: naab-gate-mode.conf, naab-gate-maps.conf,",
-        "# and naab-gate-exclusions-maps.conf.",
+        *requires_lines,
         "# Do NOT comment out generated rules to exclude them; edit",
         "# config/nginx/exclusions.json and re-run python scripts/build.py.",
         "# Log structured events with dist/nginx/naab-gate-logging.conf (docs/en/nginx.md).",
@@ -932,6 +959,7 @@ def main(argv=None):
     rules = data["rules"]
     core = [r for r in rules if r["module"] == "core" and r["default_enabled"]]
     bots = [r for r in rules if r["module"] == "bots"]
+    cookie = [r for r in rules if r["module"] == "cookie"]
 
     if not NGINX_EXCLUSIONS_CONFIG.exists():
         print(f"BUILD FAILED: missing Nginx exclusions config: {NGINX_EXCLUSIONS_CONFIG}")
@@ -950,16 +978,51 @@ def main(argv=None):
             print(" -", e)
         return 1
 
+    cookie_title = "OPTIONAL LIMITED COOKIE MODULE (not included by default)"
+    cookie_notes = [
+        "# OPTIONAL: Limited Cookie-header inspection rules only.",
+        "# Inspects raw HTTP Cookie header values for high-signal attack shapes;",
+        "# keep disabled unless tested against your site's real cookies.",
+    ]
     outputs = {
         DIST / ".htaccess": render_block(core, version, optional=False),
         DIST / "bots.htaccess.optional": render_block(bots, version, optional=True),
+        DIST / "cookie.htaccess.optional": render_block(
+            cookie, version, optional=True, module_title=cookie_title, module_notes=cookie_notes
+        ),
         NGINX_DIR / "naab-gate-mode.conf": render_nginx_mode_default(version),
         NGINX_DIR / "naab-gate-maps.conf": render_nginx_maps(core, version, optional=False),
         NGINX_DIR / "naab-gate-exclusions-maps.conf": nginx_exclusions.render_exclusions_maps(
             rules, excl_data, version),
         NGINX_DIR / "naab-gate-server.conf": render_nginx_server(core, version, optional=False),
         NGINX_DIR / "naab-gate-bots-maps.conf": render_nginx_maps(bots, version, optional=True),
-        NGINX_DIR / "naab-gate-bots-server.conf": render_nginx_server(bots, version, optional=True),
+        NGINX_DIR / "naab-gate-bots-server.conf": render_nginx_server(
+            bots,
+            version,
+            optional=True,
+            requires_http=(
+                "naab-gate-mode.conf",
+                "naab-gate-maps.conf",
+                "naab-gate-bots-maps.conf",
+                "naab-gate-exclusions-maps.conf",
+            ),
+        ),
+        NGINX_DIR / "naab-gate-cookie-maps.conf": render_nginx_maps(
+            cookie, version, optional=True, module_title=cookie_title, module_notes=cookie_notes
+        ),
+        NGINX_DIR / "naab-gate-cookie-server.conf": render_nginx_server(
+            cookie,
+            version,
+            optional=True,
+            module_title=cookie_title,
+            module_notes=cookie_notes,
+            requires_http=(
+                "naab-gate-mode.conf",
+                "naab-gate-maps.conf",
+                "naab-gate-cookie-maps.conf",
+                "naab-gate-exclusions-maps.conf",
+            ),
+        ),
     }
     # Verbatim-copied companions (not registry-generated). Required inputs:
     # a missing companion fails the build/check closed (audit P2) instead of
@@ -995,7 +1058,7 @@ def main(argv=None):
             print(" -", c)
         print("Run: python scripts/build.py")
         return 1
-    print(f"OK: {len(rules)} rules validated ({len(core)} core enabled, {len(bots)} optional bots, "
+    print(f"OK: {len(rules)} rules validated ({len(core)} core enabled, {len(bots)} optional bots, {len(cookie)} optional cookie, "
           f"{len(excl_data['exclusions'])} Nginx exclusions).")
     print("Generated:", ", ".join(p.name for p in outputs))
     return 0

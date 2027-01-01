@@ -10,7 +10,7 @@
 - `dist/nginx/naab-gate-exclusions-maps.conf` (داخل `http {}`): استثناهای تولیدشده از `config/nginx/exclusions.json`.
 - `dist/nginx/naab-gate-maps.conf` (داخل `http {}`): نگاشت قواعد هسته.
 - `dist/nginx/naab-gate-server.conf` (داخل `server {}`): ارزیابی قواعد و گیت واحد `return 403`.
-- اختیاری: `naab-gate-bots-*.conf` (NG-101 تا NG-103)، `naab-gate-hardening.conf` و `naab-gate-logging.conf` (لاگ JSON).
+- اختیاری: `naab-gate-bots-*.conf` (NG-101 تا NG-103)، `naab-gate-cookie-*.conf` (NG-104 تا NG-106، با `--with-cookie`)، `naab-gate-hardening.conf` و `naab-gate-logging.conf` (لاگ JSON).
 
 ## نصب خودکار و ایمن (پیشنهادی)
 
@@ -78,8 +78,8 @@ python scripts/build.py
 - قواعد طول (NG-015/024) فقط وقتی عمل می‌کنند که `large_client_header_buffers` بالا رفته باشد؛ در غیر این صورت خود Nginx با 414 رد می‌کند.
 - خط مبنای قبلی روی Nginx 1.31.11، اجرای محلی 2026-12-28 روی Nginx 1.24.0 و CI لینوکس برای درخت ادغام‌شدهٔ v1.1 تست شده است. درخت‌های 1.1.1/1.1.2 منتشرنشده‌اند و هنوز تأیید CI راه دور روی کامیت ادغام دقیق خود را می‌خواهند.
 - توجه: Nginx در هر درخواست همهٔ regexهای `map` را ارزیابی می‌کند، حتی در حالت `disabled` و برای قواعد استثناشده؛ `disabled` اجرا (enforcement) را متوقف می‌کند، نه هزینهٔ regex را.
-- فایل‌های اختیاری بات‌ها: `naab-gate-bots-maps.conf` داخل `http {}` و `naab-gate-bots-server.conf` داخل `server {}` (با `--with-bots`)؛ سخت‌گیری با `--with-hardening` و لاگ با `--with-logging` فعال می‌شوند.
-- LiteSpeed/OpenLiteSpeed همچنان **تأییدنشده**‌اند و ادعایی دربارهٔ آن‌ها نمی‌شود.
+- فایل‌های اختیاری کوکی: `naab-gate-cookie-maps.conf` داخل `http {}` و `naab-gate-cookie-server.conf` داخل `server {}` (با `--with-cookie`)؛ فایل‌های اختیاری بات‌ها: `naab-gate-bots-maps.conf` داخل `http {}` و `naab-gate-bots-server.conf` داخل `server {}` (با `--with-bots`)؛ سخت‌گیری با `--with-hardening` و لاگ با `--with-logging` فعال می‌شوند.
+- LiteSpeed/OpenLiteSpeed همچنان **آزمایشی / تأییدنشده**‌اند؛ فقط تست staging و ادعای پشتیبانی نمی‌شود.
 
 جزئیات انگلیسی: `docs/en/nginx.md` و رکوردهای تصمیم: `docs/architecture/nginx-edition.md` و `docs/architecture/modes-logging-exclusions.md`.
 

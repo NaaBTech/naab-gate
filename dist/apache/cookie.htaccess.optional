@@ -1,0 +1,77 @@
+# BEGIN NAAB GATE 1.1.2 [OPTIONAL LIMITED COOKIE MODULE (not included by default)]
+# NaaB Gate - Lightweight Web Request Firewall - (c) NaaB Tech
+# Stop malicious requests before they reach your application.
+# OPTIONAL: Limited Cookie-header inspection rules only.
+# Inspects raw HTTP Cookie header values for high-signal attack shapes;
+# keep disabled unless tested against your site's real cookies.
+# Requirements: Apache 2.4, mod_rewrite, .htaccess enabled (AllowOverride).
+# Limitation: this edition inspects URL, query string and selected
+# headers only. It does NOT inspect the request body (POST data).
+# Execution modes (set BEFORE this block via E-flag capture):
+#   blocking (default; unknown values fail safe to blocking):
+#     RewriteRule .* - [E=NAAB_GATE_MODE:blocking]
+#   monitor (detect and set log env vars, do NOT block):
+#     RewriteRule .* - [E=NAAB_GATE_MODE:monitor]
+#   disabled (skip inspection and enforcement):
+#     RewriteRule .* - [E=NAAB_GATE_MODE:disabled]
+#     (legacy off-switch also supported: E=NAAB_GATE_DISABLE:1)
+# Per-rule opt-out (place BEFORE this block), e.g. NG-003 everywhere:
+#   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]
+# Scoped opt-out (only under /search/):
+#   RewriteCond %{REQUEST_URI} ^/search/ [NC]
+#   RewriteRule .* - [E=NAAB_GATE_EXCLUDE_NG003:1]
+# NOTE: do not use SetEnv for exclusions or modes. mod_env applies SetEnv
+# at fixup time, after per-directory rewrite has run, so %{ENV:...} checks
+# would see an empty value on the first pass (verified on Apache 2.4.72).
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+
+# Record disabled decision marker when disabled via mode or legacy flag,
+# and skip ONLY NaaB Gate's own rules + enforcement gates via [S=N]
+# (unlike [L], [S=N] preserves downstream WordPress/app rewrites).
+# Also honor REDIRECT_* variants preserved across internal redirects
+# (e.g. WordPress/Laravel front-controller rewrites to index.php).
+RewriteCond %{ENV:NAAB_GATE_DISABLE} ^1$ [OR]
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_DISABLE} ^1$ [OR]
+RewriteCond %{ENV:NAAB_GATE_MODE} ^disabled$ [NC,OR]
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_MODE} ^disabled$ [NC]
+RewriteRule .* - [E=NAAB_GATE_DECISION:disabled,E=NAAB_GATE_MODE:disabled,S=5]
+
+# NG-104 Script or event-handler payload in cookie header (OPTIONAL) [medium/medium]
+RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG104} !^1$
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG104} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
+RewriteCond %{HTTP_COOKIE} (?:<|%3c)(?:\s|\+|%20)*(?:s|%73|%53)(?:c|%63|%43)(?:r|%72|%52)(?:i|%69|%49)(?:p|%70|%50)(?:t|%74|%54)(?=[\s>/%+])|(?:<|%3c)[^>;]{0,192}?(?:\s|\+|%20|%09)(?:o|%6f|%4f)(?:n|%6e|%4e)(?:[a-z]|%(?:4[1-9a-fA-F]|5[0-9aA]|6[1-9a-fA-F]|7[0-9aA])){2,24}(?:\s|\+|%20|%09)*(?:=|%3d) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-104,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:optional-cookie,S=2]
+
+# NG-105 SQL injection payload in cookie header (OPTIONAL) [medium/medium]
+RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG105} !^1$
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG105} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
+RewriteCond %{HTTP_COOKIE} (?:^|[=;'\x22\s+]|%20|%27|%22)(?:(?:u|%75|%55)(?:n|%6e|%4e)(?:i|%69|%49)(?:o|%6f|%4f)(?:n|%6e|%4e)(?:\s|\+|%20|%09)+(?:(?:a|%61|%41)(?:l|%6c|%4c)(?:l|%6c|%4c)(?:\s|\+|%20|%09)+)?(?:s|%73|%53)(?:e|%65|%45)(?:l|%6c|%4c)(?:e|%65|%45)(?:c|%63|%43)(?:t|%74|%54)|(?:(?:o|%6f|%4f)(?:r|%72|%52)|(?:a|%61|%41)(?:n|%6e|%4e)(?:d|%64|%44))(?:\s|\+|%20|%09)+(?:(?:1|%31)(?:\s|\+|%20|%09)*(?:=|%3d)(?:\s|\+|%20|%09)*(?:1|%31)|(?:'|%27)[^';]{0,32}(?:'|%27)(?:\s|\+|%20)*(?:=|%3d)(?:\s|\+|%20)*(?:'|%27)[^';]{0,32}(?:'|%27)|(?:'|%27)[^';]{0,32}(?:'|%27)(?:\s|\+|%20)*(?:=|%3d)))(?!(?:[A-Za-z0-9_]|%(?:3[0-9]|4[1-9a-fA-F]|5[0-9aA]|5[fF]|6[1-9a-fA-F]|7[0-9aA]))) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-105,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:medium,E=NAAB_GATE_CATEGORY:optional-cookie,S=1]
+
+# NG-106 Traversal or stream-wrapper payload in cookie header (OPTIONAL) [medium/low]
+RewriteCond %{ENV:NAAB_GATE_EXCLUDE_NG106} !^1$
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_EXCLUDE_NG106} !^1$
+RewriteCond %{ENV:NAAB_GATE_RULE} ^$
+RewriteCond %{HTTP_COOKIE} (?:(?:\.|%2e)(?:\.|%2e)(?:/|%2f|\x5c|%5c)|(?:(?:p|%70|%50)(?:h|%68|%48)(?:p|%70|%50)|(?:e|%65|%45)(?:x|%78|%58)(?:p|%70|%50)(?:e|%65|%45)(?:c|%63|%43)(?:t|%74|%54)|(?:d|%64|%44)(?:a|%61|%41)(?:t|%74|%54)(?:a|%61|%41))(?::|%3a)(?:/|%2f)(?:/|%2f)|(?:/|%2f)(?:e|%65|%45)(?:t|%74|%54)(?:c|%63|%43)(?:/|%2f)(?:p|%70|%50)(?:a|%61|%41)(?:s|%73|%53)(?:s|%73|%53)(?:w|%77|%57)(?:d|%64|%44)|(?:\x5c|%5c)(?:w|%77|%57)(?:i|%69|%49)(?:n|%6e|%4e)(?:d|%64|%44)(?:o|%6f|%4f)(?:w|%77|%57)(?:s|%73|%53)(?:\x5c|%5c)(?:w|%77|%57)(?:i|%69|%49)(?:n|%6e|%4e)(?:\.|%2e)(?:i|%69|%49)(?:n|%6e|%4e)(?:i|%69|%49)) [NC]
+RewriteRule .* - [E=NAAB_GATE_RULE:NG-106,E=NAAB_GATE_SEVERITY:medium,E=NAAB_GATE_CONFIDENCE:low,E=NAAB_GATE_CATEGORY:optional-cookie]
+
+# Enforce decision for the first matched rule.
+# Monitor mode sets decision=would_block and lets the request proceed;
+# blocking mode (default, including unset/unknown values) returns HTTP 403.
+RewriteCond %{ENV:NAAB_GATE_RULE} !^$
+RewriteCond %{ENV:NAAB_GATE_MODE} ^monitor$ [NC,OR]
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_MODE} ^monitor$ [NC]
+RewriteRule .* - [E=NAAB_GATE_DECISION:would_block,E=NAAB_GATE_MODE:monitor]
+
+RewriteCond %{ENV:NAAB_GATE_RULE} !^$
+RewriteCond %{ENV:NAAB_GATE_MODE} !^monitor$ [NC]
+RewriteCond %{ENV:REDIRECT_NAAB_GATE_MODE} !^monitor$ [NC]
+RewriteRule .* - [F,E=NAAB_GATE_DECISION:blocked,E=NAAB_GATE_MODE:blocking]
+
+</IfModule>
+
+# END NAAB GATE 1.1.2

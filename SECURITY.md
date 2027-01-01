@@ -6,10 +6,9 @@ Please report suspected vulnerabilities in NaaB Gate itself (e.g. a rule bypass 
 concrete bypass payload, installer writing outside its target, generated config that can
 be abused) through GitHub **private vulnerability reporting** on this repository
 (Security → Report a vulnerability). If private reporting is unavailable, email
-[info@naabtech.ir](mailto:info@naabtech.ir) with the subject line
-`Security report — naab-gate` (note: this is NaaB Tech's general contact address, not a
-dedicated continuously monitored security mailbox — avoid putting sensitive detail in
-the subject line).
+[security@naabtech.ir](mailto:security@naabtech.ir), NaaB Tech's dedicated security
+contact address, with the subject line `Security report — naab-gate` (avoid putting
+sensitive detail in the subject line).
 
 Do not open a public issue for an undisclosed bypass. Include: affected version, exact
 request(s) demonstrating the issue against a stock Apache 2.4 + core block, or the generated Nginx edition (state which), and the

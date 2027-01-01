@@ -1,0 +1,114 @@
+{
+  "dataset_version": "1.0.0",
+  "description": "Optional limited cookie module malicious corpus; evaluated separately from core.",
+  "cases": [
+    {
+      "id": "CKM-001",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "prefs=%3Cscript%3Ealert(1)%3C/script%3E"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-002",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "theme=<svg onload=alert(1)>"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-003",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "x=%3Cimg%20src=x%20onerror%3Dalert(1)%3E"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-004",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "id=1%20union%20select%20password"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-005",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "auth=x%27%20or%201%3D1"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-006",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "q=union+all+select+name"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-007",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "file=../../etc/passwd"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-008",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "inc=php://filter/convert.base64-encode/resource=index"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-009",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "path=%2e%2e%2fsecret"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-010",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "a=1; b=%3Cscript%20src=x%3E"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-011",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "id=' or '1'='1"
+      },
+      "expected_detect": true
+    },
+    {
+      "id": "CKM-012",
+      "method": "GET",
+      "path": "/",
+      "headers": {
+        "Cookie": "f=..\\windows\\win.ini"
+      },
+      "expected_detect": true
+    }
+  ]
+}

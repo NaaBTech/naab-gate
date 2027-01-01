@@ -8,8 +8,8 @@ Only platforms exercised by the automated test suites are marked **Supported and
 |---|---|---|
 | Apache HTTP Server 2.4 (`mod_rewrite`, `.htaccess`, effective `FollowSymLinks` or `SymLinksIfOwnerMatch`) | **Supported and tested** | Apache 2.4.72 (Win64), 2.4.54 (Win64, local suite), 2.4.68 (Linux CI) — 309 checks at v1.0.0 |
 | Nginx (generated `map`+server edition) | **Supported and tested** | Nginx 1.31.11 (Win, local) and Ubuntu Linux CI (`apt-get install nginx`) — 290 checks at v1.0.0 |
-| LiteSpeed Enterprise | **Unverified** | No test instance available; `.htaccess` emulation differs — see [../research/litespeed-compatibility.md](../research/litespeed-compatibility.md) |
-| OpenLiteSpeed | **Unverified** | Official docs indicate `.htaccess` rewrite loading, but NaaB Gate rules have not been executed on a real OLS binary |
+| LiteSpeed Enterprise | **Experimental / unverified** | Staging trial only; no test instance or live rule execution yet, `.htaccess` emulation differs — see [../research/litespeed-compatibility.md](../research/litespeed-compatibility.md). Do not deploy as supported. |
+| OpenLiteSpeed | **Experimental / unverified** | Staging trial only; official docs indicate `.htaccess` rewrite loading, but NaaB Gate rules have not been executed on a real OLS binary. Do not deploy as supported. |
 | Caddy / IIS | **Unsupported** | Different config/rewrite engines; separate implementations would be required |
 | Apache < 2.4 / no `mod_rewrite` / `AllowOverride None` | **Unsupported** | Core block cannot execute |
 

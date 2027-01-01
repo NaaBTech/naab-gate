@@ -60,6 +60,7 @@
 
 | فایل | محتوا |
 |---|---|
+| `cookie.htaccess.optional` | قواعد NG-104 تا NG-106 — بازرسی محدود بار کوکی (اسکریپت/رویداد، SQLi و traversal/wrapper)؛ پیش‌فرض خاموش و فقط پس از تست staging/monitor فعال شود؛ کوکی کامل هرگز لاگ نشود |
 | `bots.htaccess.optional` | قواعد NG-101 تا NG-103 — امضاهای اسکنرها در User-Agent؛ فقط کاهش نویز، هرگز `curl` و خزنده‌های موتور جستجو را مسدود نمی‌کند |
 | `hardening.htaccess.optional` | منع دسترسی به `.env`، دامپ‌ها و لاگ‌ها، `Options -Indexes` و هدرهای امنیتی — نیازمند مجوزهای `AllowOverride` بیشتر؛ روی استیجینگ آزمایش شود |
 | `wordpress.htaccess.optional` | منع `readme.html` و نصب‌کنندهٔ وردپرس پس از راه‌اندازی |

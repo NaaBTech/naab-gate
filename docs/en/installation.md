@@ -56,7 +56,7 @@ twice, and warns if it detects another firewall's markers (8G/7G/BBQ).
    `# BEGIN WordPress` block on WordPress sites).
 3. Save and upload. Do not paste it twice, and do not paste the `.optional` files yet.
 
-Optional modules (`bots.htaccess.optional`, `hardening.htaccess.optional`,
+Optional modules (`bots.htaccess.optional`, `cookie.htaccess.optional`, `hardening.htaccess.optional`,
 `wordpress.htaccess.optional`) are appended **after** the core block only when you understand
 their requirements — see [configuration.md](configuration.md).
 

@@ -37,6 +37,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKAGE_FILES = [
     "dist/apache/.htaccess",
     "dist/apache/bots.htaccess.optional",
+    "dist/apache/cookie.htaccess.optional",
     "dist/apache/hardening.htaccess.optional",
     "dist/apache/naab-gate-logging.conf",
     "dist/apache/wordpress.htaccess.optional",
@@ -46,6 +47,8 @@ PACKAGE_FILES = [
     "dist/nginx/naab-gate-server.conf",
     "dist/nginx/naab-gate-bots-maps.conf",
     "dist/nginx/naab-gate-bots-server.conf",
+    "dist/nginx/naab-gate-cookie-maps.conf",
+    "dist/nginx/naab-gate-cookie-server.conf",
     "dist/nginx/naab-gate-hardening.conf",
     "dist/nginx/naab-gate-logging.conf",
     "config/nginx/exclusions.json",
@@ -180,6 +183,9 @@ def build(output_dir):
     symlinked = [f for f in PACKAGE_FILES if has_symlink_component(f)]
     if symlinked:
         raise SystemExit(f"package sources must not be symlinks (refusing to archive through them): {symlinked}")
+    # Capture HEAD before writing tracked outputs into output_dir (otherwise
+    # replacing the tracked archive dirties the tree before MANIFEST is built).
+    source_commit = _git_sha()
     zip_path = output_dir / archive_name()
     file_hashes = {}
     # mkstemp (O_EXCL, unpredictable name): a pre-planted symlink at a
@@ -220,7 +226,7 @@ def build(output_dir):
         "archive": archive_name(),
         "archive_size_bytes": zip_path.stat().st_size,
         "archive_sha256": digest,
-        "source_commit": _git_sha(),
+        "source_commit": source_commit,
         "builder_python": platform.python_version(),
         "builder_platform": platform.platform(),
         "file_count": len(PACKAGE_FILES),
