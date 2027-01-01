@@ -829,17 +829,28 @@ def render_nginx_maps(rules, version, optional=False, *, module_title=None, modu
     return "\n".join(lines) + "\n"
 
 
-def render_nginx_server(rules, version, optional=False, *, module_title=None, module_notes=None):
+def render_nginx_server(
+    rules, version, optional=False, *, module_title=None, module_notes=None, requires_http=None
+):
     if module_title is None:
         title = "OPTIONAL BOTS MODULE (not included by default)" if optional else "CORE"
     else:
         title = module_title
+    if requires_http is None:
+        requires_lines = [
+            "# Requires in http {}: naab-gate-mode.conf, naab-gate-maps.conf,",
+            "# and naab-gate-exclusions-maps.conf.",
+        ]
+    else:
+        requires_lines = [
+            f"# Requires in http {{}}: {', '.join(requires_http[:-1])},",
+            f"# and {requires_http[-1]}.",
+        ]
     lines = [
         f"# BEGIN NAAB GATE {version} [NGINX SERVER: {title}]",
         *(module_notes if module_notes is not None else ()),
         "# Include inside server {} (evaluated in rewrite phase, before locations).",
-        "# Requires in http {}: naab-gate-mode.conf, naab-gate-maps.conf,",
-        "# and naab-gate-exclusions-maps.conf.",
+        *requires_lines,
         "# Do NOT comment out generated rules to exclude them; edit",
         "# config/nginx/exclusions.json and re-run python scripts/build.py.",
         "# Log structured events with dist/nginx/naab-gate-logging.conf (docs/en/nginx.md).",
@@ -990,7 +1001,17 @@ def main(argv=None):
             cookie, version, optional=True, module_title=cookie_title, module_notes=cookie_notes
         ),
         NGINX_DIR / "naab-gate-cookie-server.conf": render_nginx_server(
-            cookie, version, optional=True, module_title=cookie_title, module_notes=cookie_notes
+            cookie,
+            version,
+            optional=True,
+            module_title=cookie_title,
+            module_notes=cookie_notes,
+            requires_http=(
+                "naab-gate-mode.conf",
+                "naab-gate-maps.conf",
+                "naab-gate-cookie-maps.conf",
+                "naab-gate-exclusions-maps.conf",
+            ),
         ),
     }
     # Verbatim-copied companions (not registry-generated). Required inputs:

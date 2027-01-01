@@ -1,15 +1,15 @@
 name: Auto-merge Dependabot PRs
 
-# Safest maximal Dependabot auto-merge policy (org-wide): patch updates
-# and minor updates of >=1.0 dependencies may merge automatically, only
-# after every required check named below has succeeded and no other
-# check has failed. Major updates and 0.x minor updates never
-# auto-merge, and missing/unverifiable Dependabot metadata fails
-# closed; those PRs stay open for manual review. github-actions
-# updates are eligible only because every `uses:` in this repository
-# is pinned to a full commit SHA (Dependabot bumps the SHA and its
-# version comment together). Enforcement lives in the org reusable
-# workflow; this caller only names the required checks.
+# Dependabot auto-merge policy: currently pinned to
+# NaaBTech/.github@dbc9c068, which merges only semver-patch and
+# semver-minor Dependabot PRs after every named required check below
+# succeeds and no other check fails (major updates and unverifiable
+# metadata stay open for manual review), using explicit polling with
+# the head SHA pinned. Stricter org rules -- blocking 0.x minor updates,
+# verifying full commit SHA pinning in the PR diff for github-actions
+# updates, and unconditional revocation of native auto-merge queues --
+# are in NaaBTech/.github (`caaca4a`+) and activate once that commit is
+# pushed and pinned here.
 #
 # No caller-side author/actor gate: the reusable re-verifies
 # eligibility itself, and its stale-queue revocation job must also

@@ -2,9 +2,10 @@ NaaB Gate – Lightweight Web Request Firewall
 Copyright (c) 2026 NaaB Tech. All rights reserved.
 
 NaaB Gate is distributed under the terms of the GNU Affero General Public License
-version 3 (see LICENSE). The NaaB Gate name and NaaB Tech branding are trademarks of
-NaaB Tech; the AGPL does not grant trademark rights. If you redistribute a modified
-version, do not present it as NaaB Gate / a NaaB Tech product.
+version 3 (see LICENSE). The NaaB Gate name, NaaB Tech branding, and logo SVGs in
+`assets/brand/` are proprietary, reserved NaaB Tech brand assets and trademarks; they
+are not relicensed under AGPL-3.0. If you redistribute a modified version, do not
+present it as NaaB Gate / a NaaB Tech product.
 
 Provenance and third-party material
 -----------------------------------
