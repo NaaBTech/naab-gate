@@ -158,7 +158,6 @@ licence decisions. No upstream ruleset, code, or documentation was incorporated.
 - [NaaB Tools](https://naabtools.ir) — browser-based everyday and developer tools.
 - [NaaB SysCheck](https://github.com/NaaBTech/naab-syscheck) — single-file PHP server and hosting diagnostics.
 - [NaaB Security Checklist](https://github.com/NaaBTech/naab-security-checklist) — verifiable security checklists with testable controls.
-- [NaaB Smurf](https://github.com/NaaBTech/naab-smurf) — explainable Dota 2 draft workbench.
 
 ---
 

@@ -996,7 +996,17 @@ def main(argv=None):
             rules, excl_data, version),
         NGINX_DIR / "naab-gate-server.conf": render_nginx_server(core, version, optional=False),
         NGINX_DIR / "naab-gate-bots-maps.conf": render_nginx_maps(bots, version, optional=True),
-        NGINX_DIR / "naab-gate-bots-server.conf": render_nginx_server(bots, version, optional=True),
+        NGINX_DIR / "naab-gate-bots-server.conf": render_nginx_server(
+            bots,
+            version,
+            optional=True,
+            requires_http=(
+                "naab-gate-mode.conf",
+                "naab-gate-maps.conf",
+                "naab-gate-bots-maps.conf",
+                "naab-gate-exclusions-maps.conf",
+            ),
+        ),
         NGINX_DIR / "naab-gate-cookie-maps.conf": render_nginx_maps(
             cookie, version, optional=True, module_title=cookie_title, module_notes=cookie_notes
         ),
