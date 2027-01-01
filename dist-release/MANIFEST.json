@@ -4,7 +4,7 @@
   "archive": "naab-gate-1.1.2-apache.zip",
   "archive_size_bytes": 267401,
   "archive_sha256": "1d863d3e89537dc31d3e1ec2396a688e4c391921be930a04ee8e3766184d616f",
-  "source_commit": "unknown (dirty tree)",
+  "source_commit": "d558c22ce5ab16ac9c824f800c7e6945324c796a",
   "builder_python": "3.13.1",
   "builder_platform": "Windows-11-10.0.26300-SP0",
   "file_count": 78,
